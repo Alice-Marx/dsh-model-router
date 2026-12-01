@@ -81,8 +81,8 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
   })
   // Pure: every row it needs arrives in `context`, so a list read can supply them
   // for a whole page at once instead of paying three queries per task.
-  const needsStopProofWith = (task,attempt,result,context) => {
-    const backend=JSON.parse(task.payload).backend
+  const needsStopProofWith = (task,attempt,result,context,payload=JSON.parse(task.payload)) => {
+    const {backend,targetHash}=payload
     if(!requiresStopProof(backend))return false
     const {operation,ref,dispatch}=context
     const queued=attempt.started_ms===null&&operation?.started_ms===null&&operation.delivered_ms===null&&!ref
@@ -92,8 +92,8 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
     if(operation&&dispatch?.operation_id===operation.id&&dispatch.state==='closed'&&!ref)return false
     const proof=result?.summary?.stopProof
     const evidence=stopProofEvidence(backend)??[]
-    if(!operation||!ref||!proof||proof.schemaVersion!==1||proof.taskId!==task.id||proof.attemptId!==attempt.id||proof.operationId!==operation.id||proof.targetHash!==JSON.parse(task.payload).targetHash||proof.referenceHash!==ref.reference_hash||!evidence.includes(proof.source)||proof.source!==result?.summary?.stopEvidence||!/^[a-f0-9]{64}$/.test(proof.evidenceHash??'')||result?.summary?.stopConfirmed!==true)return true
-    try{const reference=JSON.parse(ref.reference);validateReference(task,{...attempt,operation_id:operation.id},reference);return taskHash(reference)!==proof.referenceHash}catch{return true}
+    if(!operation||!ref||!proof||proof.schemaVersion!==1||proof.taskId!==task.id||proof.attemptId!==attempt.id||proof.operationId!==operation.id||proof.targetHash!==targetHash||proof.referenceHash!==ref.reference_hash||!evidence.includes(proof.source)||proof.source!==result?.summary?.stopEvidence||!/^[a-f0-9]{64}$/.test(proof.evidenceHash??'')||result?.summary?.stopConfirmed!==true)return true
+    try{const reference=JSON.parse(ref.reference);validateReference(task,{...attempt,operation_id:operation.id},reference,payload);return taskHash(reference)!==proof.referenceHash}catch{return true}
   }
   const needsStopProof = (task,attempt,result) => needsStopProofWith(task,attempt,result,stopProofContext(attempt.id))
   // One page of task rows becomes one view object each, from a fixed number of
@@ -126,14 +126,15 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
       if(!currentAttempt)fail('TASK_NOT_FOUND')
       const membershipRow=membership.get(task.id),ref=refs.get(currentAttempt.id),reconciliation=reconciliations.get(currentAttempt.id)
       const result=currentAttempt.result?JSON.parse(currentAttempt.result):null
+      const input=JSON.parse(task.payload)
       const confirmed=result?.summary?needsStopProofWith(task,currentAttempt,result,{
         operation:{...currentAttempt,id:currentAttempt.operation_id,state:currentAttempt.operation_state},
         ref,dispatch:dispatches.get(currentAttempt.id),
-      }):false
+      },input):false
       const base={taskId:task.id,ownerBotId:task.owner_bot,state:task.state,stage:taskStage(task),packageId:currentAttempt.package_id,attemptId:currentAttempt.id,operationId:currentAttempt.operation_id,
         ...(membershipRow?{planId:membershipRow.plan_id,logicalPackageId:membershipRow.logical_id}:{}),
         attemptNumber:currentAttempt.number,deadlineAt:task.deadline_ms,createdAt:task.created_ms,updatedAt:task.updated_ms,
-        input:JSON.parse(task.payload),
+        input,
         result:result?.summary&&confirmed?{...result,summary:{...result.summary,stopConfirmed:false}}:result,
         executionRef:ref?JSON.parse(ref.reference):null,
         reconciliation:reconciliation?{at:reconciliation.at_ms,outcome:reconciliation.outcome,evidence:JSON.parse(reconciliation.evidence)}:null,
@@ -173,8 +174,8 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
     if(!borrowed||typeof financialEpoch!=='function')fail('TASK_ATOMIC_CONNECTION_REQUIRED')
     return financialEpoch()
   }
-  const validateReference=(task,current,reference)=>{
-    const marker=reference?.marker,payload=JSON.parse(task.payload)
+  const validateReference=(task,current,reference,payload=JSON.parse(task.payload))=>{
+    const marker=reference?.marker
     if(!['mr-run','cli-run','remote-operation','bot-turn'].includes(reference?.kind)||marker?.schemaVersion!==1||marker.taskId!==task.id||marker.attemptId!==current.id||marker.operationId!==current.operation_id||marker.targetHash!==payload.targetHash)fail('INVALID_TASK_EXECUTION_REFERENCE')
     if(reference.kind==='remote-operation'){
       const expected=Object.freeze({'remote-write':'fs_write','remote-command':'container_command_v1'})
@@ -232,14 +233,22 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
   const planView=(owner,id,replayed=false)=>{
     const plan=stmt('SELECT * FROM task_plans WHERE id=? AND owner_bot=?').get(taskRef(id),taskRef(owner))
     if(!plan)fail('TASK_PLAN_NOT_FOUND')
-    const rows=stmt('SELECT m.logical_id,t.id,t.owner_bot,t.state,p.id AS package_id FROM task_plan_packages m JOIN tasks t ON t.id=m.task_id JOIN packages p ON p.task_id=t.id WHERE m.plan_id=? ORDER BY m.rowid').all(id)
-    const packages=rows.map(row=>{const current=latest(row.id);return{id:row.logical_id,taskId:row.id,packageId:row.package_id,targetBotId:row.owner_bot,state:row.state,attemptId:current.id,operationId:current.operation_id,attemptNumber:current.number,
-        result:view(row.owner_bot,row.id).result,dependsOn:stmt('SELECT parent.logical_id FROM task_package_deps d JOIN task_plan_packages parent ON parent.package_id=d.depends_on WHERE d.package_id=? ORDER BY parent.rowid').all(row.package_id).map(value=>value.logical_id)}})
+    const rows=stmt('SELECT t.* FROM task_plan_packages m JOIN tasks t ON t.id=m.task_id WHERE m.plan_id=? ORDER BY m.rowid').all(id)
+    const dependencies=new Map()
+    for(const row of stmt(`SELECT d.package_id,parent.logical_id FROM task_plan_packages member
+      JOIN task_package_deps d ON d.package_id=member.package_id
+      JOIN task_plan_packages parent ON parent.package_id=d.depends_on
+      WHERE member.plan_id=? ORDER BY parent.rowid`).all(id)){
+      const list=dependencies.get(row.package_id)??[];list.push(row.logical_id);dependencies.set(row.package_id,list)
+    }
+    const packages=viewsOf(rows).map(row=>({id:row.logicalPackageId,taskId:row.taskId,packageId:row.packageId,targetBotId:row.ownerBotId,state:row.state,
+      attemptId:row.attemptId,operationId:row.operationId,attemptNumber:row.attemptNumber,result:row.result,dependsOn:dependencies.get(row.packageId)??[]}))
+    const payload=JSON.parse(plan.payload)
     const result={planId:plan.id,ownerBotId:plan.owner_bot,state:plan.state,cancelRequested:Boolean(plan.cancel_requested),needsReconciliation:packages.some(row=>row.state==='needs-reconciliation'),
-      createdAt:plan.created_ms,updatedAt:plan.updated_ms,deadlineAt:plan.deadline_ms,plan:JSON.parse(plan.payload),
+      createdAt:plan.created_ms,updatedAt:plan.updated_ms,deadlineAt:plan.deadline_ms,plan:payload,
       // What started it, beside whose authority it carries: a schedule or a
       // delegation runs as a person while nobody is watching.
-      initiator:(()=>{try{return planInitiator(JSON.parse(plan.payload))}catch{return {kind:'person'}}})(),
+      initiator:(()=>{try{return planInitiator(payload)}catch{return {kind:'person'}}})(),
       packages,replayed}
     return{...result,stage:taskStage(result)}
   }

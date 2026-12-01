@@ -35,6 +35,22 @@ const payloadOf = (item) => {
 }
 const preparedOf = (value, deadline) => ({payloads: value.packages.map((item) => ({id: item.id, payload: payloadOf(item)})), deadline})
 
+test('plan views read all packages and dependencies with a fixed query count', async t => {
+  const {journal, fence, next, stats} = await seeded(t, {plans: 0})
+  const plan = planOf(Array.from({length: 8}, (_, index) => pkg(`work-${index}`, index ? [`work-${index-1}`] : [])), 'batch-view')
+  const submitted = journal.submitPlan(fence, 'bot-0', 'batch-view', plan, next(), preparedOf(plan, 4_000_000))
+  stats.prepare = 0
+  const view = journal.getPlan('bot-0', submitted.planId)
+  assert.ok(stats.prepare <= 10, `plan read prepared ${stats.prepare} statements`)
+  for (const [index, row] of view.packages.entries()) {
+    const single = journal.get('bot-0', row.taskId)
+    assert.equal(row.attemptId, single.attemptId)
+    assert.equal(row.operationId, single.operationId)
+    assert.deepEqual(row.result, single.result)
+    assert.deepEqual(row.dependsOn, plan.packages[index].dependsOn)
+  }
+})
+
 async function seeded(t, {plans = 12} = {}) {
   const path = await fresh()
   const raw = new Database(path)

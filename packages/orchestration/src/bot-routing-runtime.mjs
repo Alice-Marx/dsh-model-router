@@ -328,33 +328,49 @@ export function createBotTurnBackends({ ctx, runtime, directory, authority, Data
     if (previousDelivery && previousDelivery !== 'waiting') return
     db.prepare('INSERT OR IGNORE INTO bot_routed_deliveries VALUES(?,?,?,?,?)').run(report.planId, report.originBotId, canonicalTaskJson(report), 'waiting', now())
     if (watchers.has(report.planId)) return
-    let busy = false
+    const delays = [200, 1_000, 5_000, 30_000]
+    let delay = 0, observed, busy = false
+    watchers.set(report.planId, null)
+    const stop = () => {
+      clearTimeout(watchers.get(report.planId))
+      watchers.delete(report.planId)
+    }
     const poll = async () => {
       if (closed || busy) return
       busy = true
       try {
         const view = await readPlan(report)
+        if (closed) return
+        const revision = view ? `${view.state}:${view.updatedAt}` : null
+        if (observed !== revision) { delay = 0; observed = revision }
         if (!view || !['succeeded', 'failed', 'cancelled', 'blocked', 'needs-reconciliation'].includes(view.state)) return
         const pieces = view.packages.map(item => `${item.targetBotId}: ${item.state}${item.result?.summary?.text ? `\n${item.result.summary.text}` : ''}${item.result?.code ?? item.result?.summary?.code ? `\n${item.result?.code ?? item.result?.summary?.code}` : ''}`)
         // Mark before dispatch: a crash after enqueue cannot cause a duplicate replay to the Bot.
         db.prepare('UPDATE bot_routed_deliveries SET state=?,updated_ms=? WHERE plan_id=?').run('sending', now(), report.planId)
         await rt().deliver({ fromId: report.botId, toId: report.originBotId, role: 'routed-result', exchangeId: `route_result_${digest(report.planId).slice(0, 40)}`, text: `Routed task ${report.planId}: ${view.state}\n${pieces.join('\n\n')}` })
+        if (closed) return
         db.prepare('UPDATE bot_routed_deliveries SET state=?,updated_ms=? WHERE plan_id=?').run('delivered', now(), report.planId)
-        clearInterval(watchers.get(report.planId)); watchers.delete(report.planId)
+        stop()
       } catch {
         // An enqueued reply with an uncertain flush is never blindly replayed.
         if (!closed && db.prepare('SELECT state FROM bot_routed_deliveries WHERE plan_id=?').get(report.planId)?.state === 'sending') {
           db.prepare('UPDATE bot_routed_deliveries SET state=?,updated_ms=? WHERE plan_id=?').run('uncertain', now(), report.planId)
-          clearInterval(watchers.get(report.planId)); watchers.delete(report.planId)
+          stop()
         }
       }
-      finally { busy = false }
+      finally {
+        busy = false
+        if (!closed && watchers.has(report.planId)) {
+          const timer = setTimeout(() => { void poll() }, delays[delay])
+          timer.unref()
+          watchers.set(report.planId, timer)
+          delay = Math.min(delay + 1, delays.length - 1)
+        }
+      }
     }
-    const timer = setInterval(() => { void poll() }, 200); timer.unref()
-    watchers.set(report.planId, timer)
     void poll()
   }
   for (const row of db.prepare("SELECT report_json FROM bot_routed_deliveries WHERE state='waiting'").all()) watchPlan(JSON.parse(row.report_json))
   return Object.freeze({ backends: Object.freeze([backend('read'), backend('workspace-write')]), currentIdentity, tagModelRequest, recordOperation, assertOperationReady, observe, watchPlan,
-    close() { if (closed) return; closed = true; offEvent?.(); offTools?.(); for (const timer of watchers.values()) clearInterval(timer); watchers.clear(); for (const entry of waiting.values()) entry.resolve(UNKNOWN('BOT_TURN_HOST_CLOSED')); waiting.clear(); active.clear(); db.close() } })
+    close() { if (closed) return; closed = true; offEvent?.(); offTools?.(); for (const timer of watchers.values()) clearTimeout(timer); watchers.clear(); for (const entry of waiting.values()) entry.resolve(UNKNOWN('BOT_TURN_HOST_CLOSED')); waiting.clear(); active.clear(); db.close() } })
 }

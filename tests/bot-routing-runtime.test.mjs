@@ -28,7 +28,7 @@ async function until(check) {
   throw new Error('routed turn did not reach the required state')
 }
 
-async function hostFixture(t, { hold = false, ignoreCancel = false, unknownMachine = false, routingEnabled = true, remoteWorkspace = false, contextMessages = [] } = {}) {
+async function hostFixture(t, { hold = false, ignoreCancel = false, unknownMachine = false, routingEnabled = true, remoteWorkspace = false, contextMessages = [], readPlan = null } = {}) {
   await mkdir(resolve('tmp/integration/routed-worker-turns'), { recursive: true })
   const dir = await mkdtemp(resolve('tmp/integration/routed-worker-turns/case-'))
   const file = join(dir, 'host.sqlite')
@@ -118,7 +118,7 @@ async function hostFixture(t, { hold = false, ignoreCancel = false, unknownMachi
     return { ...record, ...(!unknownMachine ? { stopProof: { schemaVersion: 1, kind: 'agent-stop-receipt', source: 'in-process-write', machineId: input.machineId, taskId: input.taskId, attemptId: input.attemptId, operationId: input.operationId, tool: input.tool, status: record.status, receiptHash: taskHash(record) } } : {}) }
   } }
   backend = createBotTurnBackends({ ctx, runtime, directory, authority, Database, storeFile: file, bindingFor: saved, machines, cancelWaitMs: 20,
-    readPlan: report => service.getPlan(directory.forBot(report.originBotId), { planId: report.planId }) })
+    readPlan: readPlan ?? (report => service.getPlan(directory.forBot(report.originBotId), { planId: report.planId })) })
   service = createTaskService({ authority, directory, journal: openTaskJournal(Database, file), backends: [...backend.backends], planTargetsFor: () => ['main', 'worker'] })
   service.start()
   const routing = createBotRoutingService({ bots: () => [{ id: 'main', main: true }, { id: 'worker' }], settingsFor: id => ({ ...saved(id).settings, status: 'available', grant }), routing: { enabled: routingEnabled }, mainBotIds: ['main'],
@@ -130,6 +130,23 @@ async function hostFixture(t, { hold = false, ignoreCancel = false, unknownMachi
   t.after(async () => { backend.close(); await service.close(); authority.dispose() })
   return { dir, tools, service, routing, agents, backend, calls, deliveries, messages, guards, execute, finish, task, modelIdentities, remoteCalls, directory, authority, file, saved, runtime, ctx, machines }
 }
+
+test('quiet plan watches back off and deliver the terminal result once', async t => {
+  let reads = 0, state = 'running'
+  const f = await hostFixture(t, { readPlan: () => { reads++; return { state, updatedAt: 100, packages: [] } } })
+  const report = { planId: 'watch-backoff', botId: 'worker', originBotId: 'main' }
+  f.backend.watchPlan(report)
+  await until(() => reads === 2)
+  await sleep(300)
+  assert.equal(reads, 2, 'quiet plans do not remain on a 200 ms interval')
+  state = 'succeeded'
+  await until(() => f.deliveries.length === 1)
+  assert.equal(reads, 3)
+  f.backend.watchPlan(report)
+  await sleep(250)
+  assert.equal(reads, 3)
+  assert.equal(f.deliveries.length, 1)
+})
 
 test('worker turn: registered bot_route_task creates a real task, executes a private library tool and delivers its result', async t => {
   const f = await hostFixture(t)
