@@ -114,6 +114,27 @@ function fixture(t) {
 const opened = async t => await fixture(t)
 const codeOf = promise => promise.then(() => null, error => error.code ?? error.message)
 
+test('indexed thread and session identity survives reopening and an owned probe does not revise the catalog', async t => {
+  const { file, host, open } = await opened(t)
+  host.grants.set('bot-b', { tools: ['tool/model_router'], modelRoutes: [] })
+  const names = [['bot-a', 'A1'], ['bot-a', 'A2'], ['bot-b', 'B1']]
+  const first = open()
+  const bound = []
+  for (const [botId, name] of names) {
+    const { thread } = first.create({ botId, name })
+    const session = await first.ensureSession({ botId, threadId: thread.threadId })
+    bound.push({ botId, threadId: thread.threadId, sessionId: session.sessionId })
+  }
+  first.close()
+  const catalog = open()
+  const before = await readFile(file, 'utf8')
+  for (const { sessionId, ...identity } of bound) {
+    assert.deepEqual(catalog.threadBySession(sessionId), identity)
+    assert.equal(catalog.resolve(identity).sessionId, sessionId)
+    assert.equal(catalog.probeSendable(identity).ok, true)
+  }
+  assert.equal(await readFile(file, 'utf8'), before)
+})
 test('the catalog survives a restart: names, archive state, selection and session identity are re-read from disk', async t => {
   const { file, host, open } = await opened(t)
   const first = open()

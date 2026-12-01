@@ -176,6 +176,21 @@ export function createBotThreads({
   let closed_ = false
   let storageFailed = false
   let durableState = structuredClone(state)
+  const byThreadId = new Map()
+  const bySessionId = new Map()
+  const indexThread = (botId, entry, record) => {
+    const location = { botId, entry, record }
+    byThreadId.set(record.threadId, location)
+    if (record.sessionId) bySessionId.set(record.sessionId, location)
+  }
+  const rebuildIndex = () => {
+    byThreadId.clear()
+    bySessionId.clear()
+    for (const [botId, entry] of Object.entries(state.bots)) {
+      for (const record of entry.threads) indexThread(botId, entry, record)
+    }
+  }
+  rebuildIndex()
   const assertCatalog = () => {
     if (closed_) fail('BOT_THREADS_CLOSED', '线程目录已关闭。')
     if (storageFailed) fail('BOT_THREADS_STORAGE_FAILED', '线程目录无法读取，暂不能确认会话归属。请修复存储后重启宿主。')
@@ -196,6 +211,7 @@ export function createBotThreads({
       entry.requestKeys = { ...saved.requestKeys }
       entry.activeThreadId = saved.activeThreadId
     }
+    rebuildIndex()
   }
   // One create per thread at a time. Two callers asking for the same thread's
   // Session share one outcome, so a double click can never make two Sessions.
@@ -263,19 +279,14 @@ export function createBotThreads({
     updatedAt: record.updatedAt,
     active: (entryOf(record.botId)?.activeThreadId ?? null) === record.threadId,
   })
-  const located = threadId => {
-    for (const [botId, entry] of Object.entries(state.bots)) {
-      const record = entry.threads.find(thread => thread.threadId === threadId)
-      if (record) return { botId, entry, record }
-    }
-    return null
-  }
-  const sessionHolder = sessionId => {
-    for (const [botId, entry] of Object.entries(state.bots)) {
-      const record = entry.threads.find(thread => thread.sessionId === sessionId)
-      if (record) return { botId, entry, record }
-    }
-    return null
+  const located = threadId => byThreadId.get(threadId) ?? null
+  const sessionHolder = sessionId => bySessionId.get(sessionId) ?? null
+  const setSession = (record, sessionId) => {
+    const existing = sessionHolder(sessionId)
+    if (existing && existing.record !== record) fail('THREAD_SESSION_CONFLICT', '该会话已绑定到另一条线程。')
+    if (record.sessionId) bySessionId.delete(record.sessionId)
+    record.sessionId = sessionId
+    if (sessionId) bySessionId.set(sessionId, located(record.threadId))
   }
   const hostThreads = botId => (typeof committedThreads === 'function' ? committedThreads(botId) : null) ?? []
 
@@ -386,6 +397,7 @@ export function createBotThreads({
       requestKey: requestKey ?? null,
     }
     entry.threads.push(record)
+    indexThread(botId, entry, record)
     rememberRequestKey(entry, requestKey ?? null, record.threadId)
     entry.activeThreadId = record.threadId
     save()
@@ -547,9 +559,7 @@ export function createBotThreads({
   const resolvePending = (botId, record) => {
     const host = hostThread(botId, record.threadId)
     if (host?.sessionId) {
-      const holder = sessionHolder(host.sessionId)
-      if (holder && holder.record.threadId !== record.threadId) fail('THREAD_SESSION_CONFLICT', '该会话已绑定到另一条线程。')
-      record.sessionId = host.sessionId
+      setSession(record, host.sessionId)
       record.operationKey = null
       record.sessionState = hostOwns(botId, host.sessionId) ? 'owned' : 'unbound'
       save()
@@ -595,7 +605,7 @@ export function createBotThreads({
     }
     if (record.sessionId && record.sessionState === 'missing') {
       // The Host no longer has this Session, so a fresh one is the only answer.
-      record.sessionId = null
+      setSession(record, null)
       record.sessionState = 'none'
       record.operationKey = null
       save()
@@ -623,7 +633,7 @@ export function createBotThreads({
     if (!idOk(sessionId)) fail('SESSION_INVALID', '宿主返回的会话标识无效。')
     const holder = sessionHolder(sessionId)
     if (holder) fail('THREAD_SESSION_CONFLICT', '该会话已绑定到另一条线程。')
-    record.sessionId = sessionId
+    setSession(record, sessionId)
     record.operationKey = null
     record.sessionState = 'none'
     save()
@@ -690,7 +700,7 @@ export function createBotThreads({
           result.pending += 1
         }
         if (host !== null && host.sessionId && record.sessionId !== host.sessionId) {
-          record.sessionId = host.sessionId
+          setSession(record, host.sessionId)
           result.adopted += 1
         }
         // The Host's archive is the authority: a thread it archived is archived.
@@ -726,6 +736,10 @@ export function createBotThreads({
     if (committedBot(botId)) fail('BOT_STILL_COMMITTED', '该 Bot 仍在已提交状态，不能清除其线程。')
     if (!state.bots[botId]) return { botId, removed: 0 }
     const removed = state.bots[botId].threads.length
+    for (const record of state.bots[botId].threads) {
+      byThreadId.delete(record.threadId)
+      if (record.sessionId) bySessionId.delete(record.sessionId)
+    }
     delete state.bots[botId]
     save()
     return { botId, removed }
