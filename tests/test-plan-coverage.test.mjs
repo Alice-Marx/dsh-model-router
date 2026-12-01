@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readdir, readFile} from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { resolveTestStages } from '../scripts/test-plan-files.mjs'
 
 // A test file that no plan stage runs is a test file that protects nothing.
 // This gate makes the gap explicit: every spec on disk is either selected by the
@@ -12,34 +14,38 @@ const onDisk = (await readdir(new URL('../tests/', import.meta.url)))
   .map((name) => `tests/${name}`)
   .sort()
 
-const globToRegExp = (pattern) => new RegExp('^' + pattern
-  .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  .replace(/\*\*/g, '\u0000')
-  .replace(/\*/g, '[^/]*')
-  .replace(/\u0000/g, '.*') + '$')
-
-const selected = new Set()
-for (const stage of plan.stages) {
-  for (const arg of stage) {
-    if (typeof arg !== 'string' || !arg.startsWith('tests/')) continue
-    if (arg.includes('*')) {
-      const re = globToRegExp(arg)
-      for (const file of onDisk) if (re.test(file)) selected.add(file)
-    } else selected.add(arg)
-  }
-}
+const root = fileURLToPath(new URL('../', import.meta.url))
+const { selected, missing } = resolveTestStages(plan, root)
 
 // A native spec reached through a probe script is selected too: the probe is
 // what supplies the verified driver, so the plan names the probe, not the spec.
 // The public tree is a reduced one and may not carry every probe, so a probe
 // that is absent here simply contributes nothing.
 for (const probe of ['scripts/integration-task-probe.mjs', 'scripts/integration-finance-probe.mjs']) {
-  let source = ''
-  try { source = await readFile(new URL(`../${probe}`, import.meta.url), 'utf8') } catch { continue }
-  for (const match of source.matchAll(/(tests\/[A-Za-z0-9_.-]+\.(?:test|spec|native)\.mjs)/g)) selected.add(match[1])
+  if (!plan.stages.some(stage => stage[0] === probe)) continue
+  const source = await readFile(new URL(`../${probe}`, import.meta.url), 'utf8')
+  for (const [file] of source.matchAll(/tests\/[A-Za-z0-9_.-]+\.(?:test|spec|native)\.mjs/g)) {
+    if (onDisk.includes(file)) selected.add(file)
+    else if (!missing.includes(file)) missing.push(file)
+  }
 }
 
 const excluded = plan.excluded ?? {}
+
+test('test plan: every explicit test selector matches a file', () => {
+  assert.deepEqual(missing, [], `test selectors match no files: ${missing.join(', ')}`)
+})
+
+test('test plan: empty globs and misspelled direct paths are rejected', () => {
+  const absent = 'tests/does-not-exist.test.mjs'
+  const emptyGlob = 'tests/does-not-exist-*.test.mjs'
+  const known = 'tests/test-plan-coverage.test.mjs'
+  const plan = { stages: [['--test', absent, emptyGlob, known]] }
+  assert.deepEqual(resolveTestStages(plan, root).missing, [absent, emptyGlob])
+  plan.excluded = { [absent]: 'This fixture belongs to a different checkout.' }
+  assert.deepEqual(resolveTestStages(plan, root).missing, [emptyGlob])
+  assert.deepEqual(resolveTestStages(plan, root).stages, [['--test', known]])
+})
 
 test('test plan: every spec on disk is selected or explicitly excluded', () => {
   const unaccounted = onDisk.filter((file) => !selected.has(file) && !Object.hasOwn(excluded, file))
@@ -63,9 +69,9 @@ test('test plan: nothing is declared excluded while the plan still selects it', 
   }
 })
 
-test('test plan: an excluded entry still exists on disk', () => {
+test('test plan: a missing exclusion names a literal test file', () => {
   for (const file of Object.keys(excluded)) {
-    assert.ok(onDisk.includes(file), `${file} is declared excluded but no longer exists; drop the entry`)
+    assert.match(file, /^tests\/(?:[\w.-]+\/)*[\w.-]+\.(?:test|spec|native)\.mjs$/)
   }
 })
 
