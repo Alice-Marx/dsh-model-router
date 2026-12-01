@@ -13,7 +13,7 @@
  * - Versioned: a store written by a newer schema is refused instead of guessed at.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync, openSync, closeSync, fsyncSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync, openSync, closeSync, fsyncSync, statSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { LEGACY_CONTEXT, MAX_CONTEXTS, contextIdOk, contextRequestOk, contextFields, contextView } from './independent-context-state.mjs'
@@ -86,6 +86,11 @@ export function parseSession(value, botId) {
 export function openBotSessionStore({ dir, now = Date.now, maxMessages = MAX_MESSAGES } = {}) {
   if (typeof dir !== 'string' || dir === '') throw new TypeError('BOT_SESSION_DIR_REQUIRED')
   if (!Number.isSafeInteger(maxMessages) || maxMessages < 10 || maxMessages > MAX_MESSAGES) throw new TypeError('INVALID_BOT_SESSION_LIMIT')
+  let cached
+  const stamp = file => {
+    const info = statSync(file, { bigint: true, throwIfNoEntry: false })
+    return info ? `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` : null
+  }
   const fileOf = botId => {
     if (!idOk(botId)) fail('INVALID_BOT_ID')
     return join(dir, `${botId}.json`)
@@ -101,15 +106,22 @@ export function openBotSessionStore({ dir, now = Date.now, maxMessages = MAX_MES
     mkdirSync(dirname(fileOf(session.botId)), { recursive: true })
     const target = fileOf(session.botId)
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`
+    cached = undefined
     let descriptor, renamed = false
     try {
       descriptor = openSync(temp, 'wx', 0o600)
-      writeFileSync(descriptor, JSON.stringify(session)); fsyncSync(descriptor)
+      const bytes = Buffer.from(JSON.stringify(session), 'utf8')
+      writeFileSync(descriptor, bytes); fsyncSync(descriptor)
       closeSync(descriptor); descriptor = undefined
       renameSync(temp, target); renamed = true
-      const verified = read(session.botId)
-      if (JSON.stringify(verified) !== JSON.stringify(parseSession(session, session.botId))) fail('BOT_SESSION_WRITE_NOT_CONFIRMED')
-      return verified
+      const writtenStamp = stamp(target)
+      let observed
+      try { observed = readFileSync(target) }
+      catch (error) { if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') fail('BOT_SESSION_WRITE_NOT_CONFIRMED'); throw error }
+      if (!observed.equals(bytes)) fail('BOT_SESSION_WRITE_NOT_CONFIRMED')
+      const verified = parseSession(JSON.parse(observed.toString('utf8')), session.botId)
+      if (writtenStamp && writtenStamp === stamp(target)) cached = { target, stamp: writtenStamp, session: verified }
+      return structuredClone(verified)
     } catch (error) {
       // Do not overwrite a possibly committed file with an old snapshot.
       error.outcome = renamed ? 'unknown' : 'refused'
@@ -124,7 +136,10 @@ export function openBotSessionStore({ dir, now = Date.now, maxMessages = MAX_MES
     let lock
     try { lock = openSync(`${target}.lock`, 'wx', 0o600) }
     catch (error) { if (error.code === 'EEXIST') fail('BOT_SESSION_WRITE_BUSY'); throw error }
-    try { return change(read(botId)) }
+    try {
+      const session = cached?.target === target && cached.stamp === stamp(target) ? structuredClone(cached.session) : read(botId)
+      return change(session)
+    }
     finally { closeSync(lock); unlinkSync(`${target}.lock`) }
   }
 
@@ -202,6 +217,7 @@ export function openBotSessionStore({ dir, now = Date.now, maxMessages = MAX_MES
     /** Forget one Bot's transcript (used when a Bot is deleted, never on a transient error). */
     remove(botId) {
       const target = fileOf(botId)
+      if (cached?.target === target) cached = undefined
       try { renameSync(target, `${target}.deleted`) } catch (error) { if (error?.code !== 'ENOENT') throw error }
       return { removed: true }
     },

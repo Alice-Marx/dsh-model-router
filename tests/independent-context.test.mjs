@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join, resolve } from 'node:path'
 import Database from 'better-sqlite3'
 import { spawn } from 'node:child_process'
@@ -15,6 +17,37 @@ const owner = { kind: 'owner' }
 const nonce = suffix => `independent-context-${suffix}-20261109`
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 function directory() { const root = resolve('tmp/integration/independent-context'); mkdirSync(root, { recursive: true }); return mkdtempSync(join(root, 'case-')) }
+
+test('warm transcript append reads only for verification and observes foreign writes and corruption', t => {
+  const dir = directory(), file = join(dir, 'a.json'), store = openBotSessionStore({ dir })
+  const append = (target, content) => target.append('a', [{ role: 'user', content }])
+  append(store, 'first')
+  const read = fs.readFileSync
+  let reads = 0, corrupt = false
+  const hook = t.mock.method(fs, 'readFileSync', (path, ...args) => {
+    const result = read(path, ...args)
+    if (path !== file) return result
+    reads++
+    return corrupt ? Buffer.from('damaged transcript') : result
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = append(store, 'second')
+    assert.equal(reads, 1)
+    assert.equal(read(file, 'utf8'), JSON.stringify(result))
+    result.messages[0].content = 'modified caller copy'
+    append(openBotSessionStore({ dir }), 'other process')
+    reads = 0
+    const combined = append(store, 'fourth')
+    assert.equal(reads, 2)
+    assert.deepEqual(combined.messages.map(row => row.content), ['first', 'second', 'other process', 'fourth'])
+    corrupt = true
+    assert.throws(() => append(store, 'unconfirmed'), { code: 'BOT_SESSION_WRITE_NOT_CONFIRMED', outcome: 'unknown' })
+  } finally {
+    hook.mock.restore()
+    syncBuiltinESMExports()
+  }
+})
 async function fixture(t, options = {}) {
   const dir = directory(), requests = [], retirements = []
   const runtime = createIndependentRuntime({ dir, integration: async () => ({ answer: 'integrated' }),
