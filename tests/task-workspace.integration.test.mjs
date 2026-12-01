@@ -88,6 +88,40 @@ test('approval opens the original Bot conversation and an unconfirmed terminal o
   })
 })
 
+test('task actions show rejected and structured failures beside the buttons and clear them on success', async () => {
+  await domFixture(async ({ render, click, container, settle }) => {
+    const value = snapshot([task('failed')])
+    value.availableActions = ['task.retry']
+    const calls = []
+    const dispatch = async (action, payload, options) => {
+      calls.push({ action, payload, options })
+      if (calls.length === 1) throw new Error('fixture rejection')
+      if (calls.length === 2) return { ok: false, error: { code: 'TASK_CONFLICT' } }
+      return { ok: true }
+    }
+    await render({ snapshot: value, dispatch })
+    await click('工作 failed')
+    const details = container.querySelector('[aria-label="任务详情"]')
+    const alert = () => details.querySelector('[role="alert"]')
+    const retry = () => settle(() => [...details.querySelectorAll('button')].find(button => button.textContent === '重试').click())
+    assert.equal(alert(), null)
+    await retry()
+    assert.match(alert().textContent, /重试任务失败/)
+    await retry()
+    assert.match(alert().textContent, /重试任务失败/)
+    await retry()
+    assert.equal(alert(), null)
+    for (const { action, payload, options } of calls) {
+      assert.equal(action, 'task.retry')
+      assert.deepEqual(options, { errorResult: true })
+      assert.equal(payload.botId, 'a')
+      assert.equal(payload.taskId, 'failed')
+      assert.match(payload.requestKey, /^[a-f0-9-]{36}$/)
+    }
+    assert.equal(new Set(calls.map(({ payload }) => payload.requestKey)).size, 3)
+  })
+})
+
 test('task timeline ignores a delayed result after selecting another task and rejects a mismatched task identity', async () => {
   await domFixture(async ({ render, click, container, settle }) => {
     const a = task('a'), b = task('b', 'running', 'b'), value = snapshot([a, b]), old = deferred(), next = deferred(), calls = []
