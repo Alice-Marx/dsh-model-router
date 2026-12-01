@@ -1,23 +1,36 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { clientActionNames, productActionInventory } from '../scripts/product-action-inventory.mjs'
 
 // The workbench dispatches panel actions through the product channel, not through the owner RPC and
 // not through model tools. A UI test with a stub dispatch cannot see the difference, so this reads
 // the composition source and checks that every action the panels call is registered there.
 const source = readFileSync(new URL('../packages/orchestration/src/product-composition.mjs', import.meta.url), 'utf8')
-const panel = ['panels.jsx', 'tasks-panel.jsx', 'notifications-panel.jsx', 'official-tool-setup.jsx'].map(name => readFileSync(new URL(`../apps/integration-client/${name}`, import.meta.url), 'utf8')).join('\n')
-
-/** Action names the panels dispatch, in call order, de-duplicated. */
-const dispatched = [...new Set([...panel.matchAll(/dispatch\('([a-zA-Z][\w.]*)'/g)].map(match => match[1]))]
+const door = readFileSync(new URL('../modules/bot-runtime/read-model.mjs', import.meta.url), 'utf8')
+const inventory = productActionInventory(door, source)
 
 test('product channel: every action a panel dispatches is registered in the composition', () => {
-  // `machine.*` actions are built from a name list rather than written out one by one.
-  const dynamic = action => action.startsWith('machine.') && source.includes(".map(name=>[`machine.${name}`")
-  const missing = dispatched.filter(action => !dynamic(action) && !source.includes(`'${action}'`) && !source.includes(`\`${action}\``))
+  const client = new URL('../apps/integration-client/', import.meta.url)
+  const missing = []
+  for (const file of globSync('**/*', { cwd: fileURLToPath(client) })) {
+    if (!/\.(?:m?js|jsx)$/.test(file) || file === 'api.mjs') continue
+    for (const action of new Set(clientActionNames(readFileSync(new URL(file.replaceAll('\\', '/'), client), 'utf8')))) {
+      if (!inventory.get(action)) missing.push(`${file}: ${action}`)
+    }
+  }
   assert.deepEqual(missing, [], `these actions are dispatched by the UI but registered nowhere: ${missing.join(', ')}`)
 })
 
+test('product channel: every allowed action declares and enforces its caller', () => {
+  const { actions } = JSON.parse(readFileSync(new URL('../contracts/product-action/v4/actions.json', import.meta.url), 'utf8'))
+  assert.deepEqual(Object.keys(actions).sort(), [...inventory.keys()].sort())
+  for (const [name, caller] of inventory) {
+    assert.equal(caller, actions[name].caller, name)
+    if (caller === 'bot') assert.ok(actions[name].reason?.trim().length >= 12, name)
+  }
+})
 test('product channel: the routing actions exist on both doors', () => {
   for (const action of ['botRoutingInspect', 'botRoutingDecide']) {
     assert.ok(source.includes(`'${action}'`), `${action} must be a product-channel action`)

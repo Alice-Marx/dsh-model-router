@@ -1,0 +1,14 @@
+{
+  "id": "product-action/v4",
+  "schemaHash": "07ad39797aa38b69ea95470f74aed2c521d4a8da4e7a54d5eece87e2c486868c",
+  "files": {
+    "fixtures/bot-routing-save.json": "03ea222974a8f40b88e98ba7c55dcc819b15ed51dd13da4b08b6916d8cf25694",
+    "fixtures/owner-routing-inspect.json": "8d617f453f4634cec31d4113168b49807d078394d2c44bf1b2196d725a6ca0e6",
+    "fixtures/owner-subscription-quota.json": "1714d381beaf3c1056fde6f4f0069c201386263e6b8ff91ed8958a641e109f95",
+    "fixtures/owner-subscriptions-login.json": "531e877aa4028a65e48242ae862c0efd666a41087f914a0baa07df9acbdd6dfc",
+    "fixtures/owner-task-inspect.json": "d4095578d90f14435f50c127ba2a6435a14ef3446a034f58aca479e56d2de637",
+    "fixtures/owner-usage-resolve.json": "061737e627cff7d52a4929040ef3f8054126525e4a9929a0a894d7188fec9641",
+    "actions.json": "755845fa5bbb35b7a5323a8a9188c8b4450447e478e815542cce90e4919e7d08"
+  },
+  "digest": "f6ac8925c331706a625b0dad1ba029d7f35022edd7f7991b888c4c154390312b"
+}

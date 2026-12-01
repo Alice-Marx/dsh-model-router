@@ -1169,10 +1169,10 @@ export function startBotProduct(ctx, options = {}) {
         taskRunnerWatchdog.unref?.()
         releaseTaskTools = registerTaskTools(ctx, defineTool, { service: taskService, directory })
       }
-      const machineActions=Object.fromEntries(['pair','bind','probe','revoke','reconcile'].map(name=>[`machine.${name}`,(payload,context)=>machines[name](payload,context)]))
+      const machineActions=Object.fromEntries(['pair','bind','probe','revoke','reconcile'].map(name=>[`machine.${name}`,ownerOnly((payload,context)=>machines[name](payload,context))]))
       await ensureEmbeddedComputer().catch(error => ctx.logger?.('embedded-computer-unavailable', { code: error?.code ?? 'LOCAL_COMPUTER_UNAVAILABLE' }))
-      machineActions['machine.pair'] = (payload, context) => pairMainMachine({ machines,
-        mainBotId: () => product?.lifecycle.committedMainBotIds()[0] }, payload, context)
+      machineActions['machine.pair'] = ownerOnly((payload, context) => pairMainMachine({ machines,
+        mainBotId: () => product?.lifecycle.committedMainBotIds()[0] }, payload, context))
       // Pinned web panels: the owner's own short list of pages, in its own component tables
       // beside the other authorities in the same SQLite file. A Bot has no path to it —
       // nothing here is registered as a model tool, and the probe reads a stored pin.
@@ -1194,7 +1194,7 @@ export function startBotProduct(ctx, options = {}) {
         if(context?.kind!=='owner')throw new Error('REMOTE_OWNER_REQUIRED')
         return securePairing.redeem(payload,context)
       } })
-      machineActions['machine.artifact']=(payload,context)=>machines.download(taskOwner(payload),payload,context)
+      machineActions['machine.artifact']=ownerOnly((payload,context)=>machines.download(taskOwner(payload),payload,context))
       // Desktop control: a person watches one frame and acts on it. Both calls run as that
       // person's Bot, so the Bot grant and the machine ceiling decide, and the operations land
       // under that Bot instead of an anonymous console.
@@ -1434,49 +1434,49 @@ export function startBotProduct(ctx, options = {}) {
           // library itself (the caller's Bot, or the operator's choice), never by the panel.
           // Saved routines: list what a Bot has, and run one on a machine the caller may use.
           // The role catalog is a read-only convenience: it describes jobs, it grants nothing.
-          'roles.list': async () => listRoles(),
+          'roles.list': ownerOnly(async () => listRoles()),
           ...(routineStore ? {
-            'routine.list': async payload => routineStore.inspect(payload?.botId),
-            'routine.save': async payload => routineStore.save(payload?.botId, payload?.routine),
-            'routine.remove': async payload => routineStore.remove(payload?.botId, payload?.routineId),
-            'routine.history': async payload => routineExecution.history(payload?.botId),
-            'routine.cancel': async payload => routineExecution.cancel(payload?.botId, payload?.runId),
-            'routine.resolve': async (payload, context) => routineExecution.resolve(payload?.botId, payload?.runId, payload?.note, context),
-            'routine.run': async (payload, context) => routineExecution.run({ subject: taskOwner(payload),
+            'routine.list': ownerOnly(async payload => routineStore.inspect(payload?.botId)),
+            'routine.save': ownerOnly(async payload => routineStore.save(payload?.botId, payload?.routine)),
+            'routine.remove': ownerOnly(async payload => routineStore.remove(payload?.botId, payload?.routineId)),
+            'routine.history': ownerOnly(async payload => routineExecution.history(payload?.botId)),
+            'routine.cancel': ownerOnly(async payload => routineExecution.cancel(payload?.botId, payload?.runId)),
+            'routine.resolve': ownerOnly(async (payload, context) => routineExecution.resolve(payload?.botId, payload?.runId, payload?.note, context)),
+            'routine.run': ownerOnly(async (payload, context) => routineExecution.run({ subject: taskOwner(payload),
               botId: payload?.botId, routineId: payload?.routineId, machineId: payload?.machineId, rootId: payload?.rootId,
-              context, signal: context.signal }),
+              context, signal: context.signal })),
           } : {}),
           ...(botLibrary ? {
-            'library.list': async payload => botLibrary.list(payload?.botId, payload?.relativePath ?? ''),
-            'library.read': async payload => ({ content: botLibrary.read(payload?.botId, payload?.relativePath ?? '') }),
-            'library.search': async payload => ({ results: botLibrary.search(payload?.botId, payload?.query) }),
-            'library.write': async payload => botLibrary.write(payload?.botId, payload?.relativePath ?? '', payload?.content ?? ''),
-            'library.upload': async payload => botLibrary.upload(payload?.botId, payload?.relativePath, payload?.contentBase64, payload?.overwrite),
-            'library.download': async payload => botLibrary.download(payload?.botId, payload?.relativePath),
-            'library.remove': async payload => botLibrary.remove(payload?.botId, payload?.relativePath),
-            'library.mkdir': async payload => botLibrary.mkdir(payload?.botId, payload?.relativePath),
+            'library.list': ownerOnly(async payload => botLibrary.list(payload?.botId, payload?.relativePath ?? '')),
+            'library.read': ownerOnly(async payload => ({ content: botLibrary.read(payload?.botId, payload?.relativePath ?? '') })),
+            'library.search': ownerOnly(async payload => ({ results: botLibrary.search(payload?.botId, payload?.query) })),
+            'library.write': ownerOnly(async payload => botLibrary.write(payload?.botId, payload?.relativePath ?? '', payload?.content ?? '')),
+            'library.upload': ownerOnly(async payload => botLibrary.upload(payload?.botId, payload?.relativePath, payload?.contentBase64, payload?.overwrite)),
+            'library.download': ownerOnly(async payload => botLibrary.download(payload?.botId, payload?.relativePath)),
+            'library.remove': ownerOnly(async payload => botLibrary.remove(payload?.botId, payload?.relativePath)),
+            'library.mkdir': ownerOnly(async payload => botLibrary.mkdir(payload?.botId, payload?.relativePath)),
           } : {}),
           // The Bot runtime card is a panel: its buttons dispatch on this channel, so the same four
           // operations the owner RPC exposes must exist here as well.
           ...(botRuntimeAdapter ? {
-            'botRuntimeStatus': async () => botRuntimeAdapter.list(),
-            'botRuntimeMove': async payload => botRuntimeAdapter.move(payload?.botId, payload?.mode),
-            'botRuntimeHistory': async payload => botRuntimeAdapter.history(payload?.botId, { limit: payload?.limit }),
-            'botRuntimeMessage': async payload => {
+            'botRuntimeStatus': ownerOnly(async () => botRuntimeAdapter.list()),
+            'botRuntimeMove': ownerOnly(async payload => botRuntimeAdapter.move(payload?.botId, payload?.mode)),
+            'botRuntimeHistory': ownerOnly(async payload => botRuntimeAdapter.history(payload?.botId, { limit: payload?.limit })),
+            'botRuntimeMessage': ownerOnly(async payload => {
               if (config.independentRuntime?.fullTextHistory !== true) throw new Error('HISTORY_FULLTEXT_DISABLED')
               return botRuntimeAdapter.readMessage(payload?.botId, payload?.index)
-            },
+            }),
           } : {}),
           // The workbench reads Bot routing through the same product channel as every other panel
           // action. Registering it here is what makes the routing card work at runtime; the owner
           // RPC methods are a second door onto the same service.
-          'botRoutingInspect': async () => ({ ...botRouting.inspect(), settingsRevision: routingSettings.get().revision }),
-          'botRouting.status': (payload, context) => botRouting.submissionStatus(payload, context),
-          'botRouting.save': async (payload, context) => {
+          'botRoutingInspect': ownerOnly(async () => ({ ...botRouting.inspect(), settingsRevision: routingSettings.get().revision })),
+          'botRouting.status': ownerOnly((payload, context) => botRouting.submissionStatus(payload, context)),
+          'botRouting.save': ownerOnly(async (payload, context) => {
             const saved = routingSettings.save(payload, context)
             return { ...botRouting.inspect(), settingsRevision: saved.revision }
-          },
-          'botRoutingDecide': async payload => botRouting.decide({
+          }),
+          'botRoutingDecide': ownerOnly(async payload => botRouting.decide({
             text: payload?.text,
             pinnedBotId: payload?.pinnedBotId ?? '',
             requiresMachine: payload?.requiresMachine === true,
@@ -1485,7 +1485,7 @@ export function startBotProduct(ctx, options = {}) {
             needs: payload?.needs ?? {},
             requiredTools: Array.isArray(payload?.requiredTools) ? payload.requiredTools : [],
             requesterBotId: typeof payload?.requesterBotId === 'string' ? payload.requesterBotId : '',
-          }),
+          })),
           ...(botSettings ? {
             'binding.inspect': ownerOnly((payload, context) => inspectProductBinding({ runtime: product.rt, lifecycle: product.lifecycle, botSettings, fundingAccounts, refreshOfficialTools: () => officialCatalog?.refresh({ fresh: true }), signal: context?.signal }, payload)),
             'aiProviders.list': ownerOnly((_payload, context) => aiProviders.list(context)),
@@ -1553,7 +1553,7 @@ export function startBotProduct(ctx, options = {}) {
             if (bot && held && !quiet) await product.rt.updateBot(payload.botId, { model: bot.model }).catch(() => {})
             return result
           }) } : {}),
-          ...(fundingAccounts ? { 'funding.account.save': (payload, context) => fundingAccounts.save(payload, context) } : {}),
+          ...(fundingAccounts ? { 'funding.account.save': ownerOnly((payload, context) => fundingAccounts.save(payload, context)) } : {}),
           // N09: owner task management runs on the owning Bot's own subject, so
           // the Bot's committed grant authorizes every cancel/retry/reconcile.
           ...(taskService ? {
@@ -1567,7 +1567,7 @@ export function startBotProduct(ctx, options = {}) {
             // Bot routing turns a preview into a real package: the decision names the Bot, the
             // worker binding is committed first, and only then is the plan submitted. A failure in
             // either step leaves no half-dispatched task behind.
-            'botRouting.dispatch': (payload, context) => botRouting.dispatch(payload, context),
+            'botRouting.dispatch': ownerOnly((payload, context) => botRouting.dispatch(payload, context)),
             'task.plan.submit': ownerOnly(payload => taskService.submitPlan(taskOwner(payload),{requestKey:payload?.requestKey,plan:payload?.plan},{owner:true})),
             'task.plan.cancel': ownerOnly(payload => taskService.cancelPlan(taskOwner(payload),{planId:payload?.planId})),
             'task.cancel': ownerOnly(payload => taskService.cancel(taskOwner(payload), { taskId: payload?.taskId })),
