@@ -12,7 +12,7 @@ import { beginExecutionLifecycle } from './execution-lifecycle.mjs'
 import { billingPlan } from './subscription-billing.mjs'
 import { boundedInteger, configuredRoutesWithProfiles, errorText, finiteNumber, routeKey, text, throwIfAborted, valueOf } from './router-core-utils.mjs'
 import { buildRoutingEvidence, parseRoutingEvidenceJson } from './routing-evidence.mjs'
-import { channelForProvider, createPlanFromRoutes } from './harness-plan.mjs'
+import { channelForProvider, createPlanFromRoutes, estimateDirectPlanCost } from './harness-plan.mjs'
 import { DEFAULT_OFFICIAL_MODEL, authorizeOfficialRequest } from './bot-official-execution.mjs'
 import { DEFAULT_ROUTER_SETTINGS, modelMetadata } from './router.mjs'
 import { executeAssignmentPlan, taskTextProblem } from './task-executors.mjs'
@@ -316,8 +316,7 @@ export async function reviewRunPackages(ctx, run, routes, config, { signal, rand
     const reviewId = `review:${item.id}`
     let pendingReview = null
     if (lifecycle) {
-      const estimate = createPlanFromRoutes(prompt, [reviewer], { mode: 'direct', directProvider: reviewer.provider,
-        directModel: reviewer.model }).estimatedCost
+      const estimate = estimateDirectPlanCost(prompt, [reviewer], { directProvider: reviewer.provider, directModel: reviewer.model })
       const reserved = await lifecycle.reserveExtra(reviewId, estimate)
       if (!reserved.accepted) { item.review = { score: null, summary: '预算未确认，已跳过额外审阅。', at: Date.now() }; continue }
       pendingReview = { id: reviewId, packageId: item.id, provider: reviewer.provider, model: reviewer.model,
@@ -585,9 +584,9 @@ export async function executeConfiguredAssignment(ctx, task, config = {}, option
         const constrained = limits.dailyLimitUsd > 0 || limits.monthlyLimitUsd > 0 || perRunLimit > 0
         const spent = spending(saved.runs, undefined, saved.archivedSpending)
         if ((limits.dailyLimitUsd > 0 && spent.unknownToday > 0) || (limits.monthlyLimitUsd > 0 && spent.unknownMonth > 0)) return false
-        const estimate = createPlanFromRoutes(packageTask, [to], {
-          ...planDataOptions(saved, config), mode: 'direct', directProvider: to.provider, directModel: to.model,
-        }).estimatedCost
+        const estimate = estimateDirectPlanCost(packageTask, [to], {
+          ...planDataOptions(saved, config), directProvider: to.provider, directModel: to.model,
+        })
         if (!Number.isFinite(estimate) || estimate < 0) return false
         const costs = [...finished.map(result => !hasStartedQualityAttempts(result)
           && (result.blocked || result.notStarted || billingForResult(result) === 'subscription') ? { costUsd: 0 }

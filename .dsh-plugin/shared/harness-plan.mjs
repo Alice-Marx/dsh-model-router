@@ -1,4 +1,4 @@
-import { buildPlan, detectTaskTypes } from './router.mjs'
+import { buildPlan, detectTaskTypes, estimatePinnedPlanCost } from './router.mjs'
 import { OFFICIAL_TOOLS, toolForProvider } from './official-tool-registry.mjs'
 import { normalizeExecutionPreference } from './model-profiles.mjs'
 
@@ -71,6 +71,24 @@ function annotate(channel) {
   }
 }
 
+function findDirectRoute(routes, directProvider, directModel) {
+  const provider = clean(directProvider)
+  const model = clean(directModel)
+  if (!provider || !model) throw new Error('指定单一模型需要同时提供 provider 和 model')
+  const match = routes.filter(route => route.provider === provider && route.model === model)
+  if (match.length !== 1) throw new Error(`指定模型 ${provider}/${model} 不在当前模型目录中`)
+  return match[0]
+}
+
+/** Exact cost of an unbudgeted pinned plan with no CLI probe inputs. */
+export function estimateDirectPlanCost(task, routes, { directProvider, directModel, ...options }) {
+  const taskText = clean(task)
+  if (!taskText) throw new Error('task must contain text')
+  const route = findDirectRoute(routes, directProvider, directModel)
+  const { kind: executionChannel } = channelForProvider(route.provider, [], [], route)
+  return estimatePinnedPlanCost(route, taskText, { ...options, executionChannel })
+}
+
 /**
  * The same deterministic planning projection is used by the Host tool and
  * by the Desktop panel. Model discovery stays on the official side of each
@@ -88,12 +106,9 @@ export function createPlanFromRoutes(task, availableRoutes, {
   let routes = Array.isArray(availableRoutes) ? availableRoutes : []
   let directRoute = null
   if (requestedDirect) {
-    const provider = clean(directProvider)
-    const model = clean(directModel)
-    if (!provider || !model) throw new Error('指定单一模型需要同时提供 provider 和 model')
-    const match = routes.filter(route => route.provider === provider && route.model === model)
-    if (match.length !== 1) throw new Error(`指定模型 ${provider}/${model} 不在当前模型目录中`)
-    routes = match
+    const route = findDirectRoute(routes, directProvider, directModel)
+    const { provider, model } = route
+    routes = [route]
     directRoute = { provider, model }
   }
   const installedIds = Array.isArray(installedToolIds) ? installedToolIds.filter(Boolean) : []

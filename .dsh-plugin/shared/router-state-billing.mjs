@@ -7,7 +7,7 @@ import { beginExecutionLifecycle } from './execution-lifecycle.mjs'
 import { billingOf, budgetCheck, buildRunRecord, plannedPackages, spending } from './run-ledger.mjs'
 import { boundedInteger, configuredRoutesWithProfiles, finiteNumber, text, valueOf } from './router-core-utils.mjs'
 import { consultConfiguredModel, planDataOptions, routingSavedState } from './router-planning.mjs'
-import { createPlanFromRoutes } from './harness-plan.mjs'
+import { createPlanFromRoutes, estimateDirectPlanCost } from './harness-plan.mjs'
 import { createRouterState } from './router-state.mjs'
 import { DEFAULT_COOLDOWN_MINUTES, billingOverview, createQuotaTracker, detectQuotaExhaustion, parseQuotaPatterns, vendorKey } from './subscription-billing.mjs'
 import { DEFAULT_ROUTING_PRESET, normalizeRoutingPreset, routingPreset } from './routing-presets.mjs'
@@ -252,8 +252,8 @@ export async function reserveChangedApiRoute(lifecycle, expected, route, task, c
   const unchanged = expected?.provider === route.provider && expected?.model === route.model
   const saved = await routingSavedState(config)
   const estimate = held?.billing === 'api' && unchanged ? held.estimatedCostUsd
-    : createPlanFromRoutes(task, [route], { ...planDataOptions(saved, config),
-      mode: 'direct', directProvider: route.provider, directModel: route.model }).estimatedCost
+    : estimateDirectPlanCost(task, [route], { ...planDataOptions(saved, config),
+      directProvider: route.provider, directModel: route.model })
   const reserved = await lifecycle.reserveExtra(id, estimate, { confirmOverBudget: confirmOverBudget === true })
   if (!reserved.accepted) return { ok: false, notStarted: true,
     subscriptionAttempts: previous?.subscriptionAttempts ?? [],

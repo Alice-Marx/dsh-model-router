@@ -136,18 +136,19 @@ export function textFromMessages(messages) {
 
 export function classifyTask(text) {
   const value = String(text ?? '')
+  const types = detectTaskTypes(value)
   if (value.length < 80 && /翻译|解释|translate|explain/i.test(value)
-    && !detectTaskTypes(value).some(type => ['vision', 'math', 'code', 'research'].includes(type))) return 'general'
-  return detectTaskTypes(value)[0] ?? 'general'
+    && !types.some(type => ['vision', 'math', 'code', 'research'].includes(type))) return 'general'
+  return types[0] ?? 'general'
 }
 
 const TASK_TYPE_RULES = Object.freeze([
-  ['vision', /图片|图像|照片|视觉|image|vision|截图|识图/i],
-  ['math', /数学|证明|定理|公式|方程|math|proof|theorem/i],
-  ['code', /代码|编程|工程|项目|架构|接口|api|debug|实现|部署|测试|code/i],
-  ['research', /研究|论文|文献|联网|检索|research|source|引用/i],
-  ['summarization', /总结|摘要|提炼|提取|关键词|分类|翻译|summar|classif|extract/i],
-  ['writing', /写作|润色|小说|文案|报告|writing|draft/i],
+  ['vision', /图片|图像|照片|视觉|image|vision|截图|识图/gi],
+  ['math', /数学|证明|定理|公式|方程|math|proof|theorem/gi],
+  ['code', /代码|编程|工程|项目|架构|接口|api|debug|实现|部署|测试|code/gi],
+  ['research', /研究|论文|文献|联网|检索|research|source|引用/gi],
+  ['summarization', /总结|摘要|提炼|提取|关键词|分类|翻译|summar|classif|extract/gi],
+  ['writing', /写作|润色|小说|文案|报告|writing|draft/gi],
 ])
 
 const TASK_TYPE_LABELS = Object.freeze({
@@ -164,7 +165,7 @@ export function detectTaskTypes(text) {
   const value = String(text ?? '')
   const ranked = TASK_TYPE_RULES.map(([type, pattern]) => ({
     type,
-    signals: value.match(new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`))?.length ?? 0,
+    signals: value.match(pattern)?.length ?? 0,
   })).filter(item => item.signals > 0)
   ranked.sort((left, right) => right.signals - left.signals || left.type.localeCompare(right.type))
   return ranked.map(item => item.type)
@@ -751,22 +752,46 @@ function resourceTokenBudget(row, task, text, complexity, cacheReadRatio = 0, ca
   return result
 }
 
+function pinnedCostRow(route, { pricing = {}, routingEvidence = null, executionChannel = 'harness-llm' } = {}, fallbackPrice = null) {
+  const prices = normalizePricing(pricing)
+  const override = prices[normalize(`${route.provider}/${route.model}`)] ?? prices[normalize(route.model)]
+  const selectedPrice = override ?? normalizePricing({ route: route.pricing ?? fallbackPrice }).route ?? null
+  return { provider: route.provider, model: route.model, pricing: selectedPrice,
+    pricingSource: selectedPrice === null ? 'unknown' : override ? 'user' : route.pricingSource ?? 'route',
+    reasoningExecution: 'default', executionChannel, routingEvidence,
+    resourceCache: new Map() }
+}
+
 /** Estimate one pinned API package without changing the task decomposition or choosing an effort. */
 export function estimateAssignedPackage(route, task, text, complexity = 'balanced', {
   pricing = {}, routingEvidence = null, cacheReadRatio = 0, cacheWriteRatio = 0,
 } = {}) {
-  const prices = normalizePricing(pricing)
-  const override = prices[normalize(`${route.provider}/${route.model}`)] ?? prices[normalize(route.model)]
-  const selectedPrice = override ?? normalizePricing({ route: route.pricing }).route ?? null
-  const row = { provider: route.provider, model: route.model, pricing: selectedPrice,
-    reasoningExecution: 'default', executionChannel: 'harness-llm', routingEvidence,
-    resourceCache: new Map() }
+  const row = pinnedCostRow(route, { pricing, routingEvidence })
   const resources = resourceTokenBudget(row, task, text, complexity, cacheReadRatio, cacheWriteRatio)
-  const cost = selectedPrice === null ? null : taskCost(row, task, text, complexity, cacheReadRatio, cacheWriteRatio)
+  const cost = row.pricing === null ? null : taskCost(row, task, text, complexity, cacheReadRatio, cacheWriteRatio)
   return { provider: route.provider, model: route.model, purpose: task.purpose, difficulty: task.difficulty,
     ...resources, estimatedCost: Number.isFinite(cost) ? Number(cost.toFixed(6)) : null,
-    pricingSource: selectedPrice === null ? 'unknown' : override ? 'user' : route.pricingSource ?? 'route',
+    pricingSource: row.pricingSource,
     quality: null, qualitySource: 'manual-selection', handoffPenalty: 0 }
+}
+
+// A direct plan pins the only route and its default effort. If each package is
+// eligible, that leaves one assignment, so the ledger can use the unrounded
+// sum without scoring other routes or invoking the assignment solver.
+export function estimatePinnedPlanCost(route, text, options = {}) {
+  const row = pinnedCostRow(route, options, route.price)
+  if (row.pricing === null) return null
+  const { complexity, taskType } = describePlanningTask(text)
+  const tasks = taskPackages(taskType, text, complexity.band)
+  const modalities = Array.isArray(route.inputModalities) ? route.inputModalities.map(item => String(item).toLowerCase()) : []
+  if (modalities.length && !modalities.includes('image') && tasks.some(task => task.type === 'vision')) return null
+  let total = 0
+  for (const task of tasks) {
+    const cost = taskCost(row, task, text, complexity.band, options.cacheReadRatio, options.cacheWriteRatio)
+    if (!Number.isFinite(cost)) return null
+    total += cost
+  }
+  return total
 }
 
 /** Expand only actions with their own task evidence; cold starts keep the old selector. */
@@ -880,15 +905,20 @@ function candidatePool(rows, task, weights, text, complexity, cacheReadRatio, ca
   }
 }
 
-function solveAssignments({ rows, tasks, weights, text, complexity, budget, cacheReadRatio, cacheWriteRatio, minimizeCost = false }) {
+function prepareAssignmentPools({ rows, tasks, weights, text, complexity, cacheReadRatio, cacheWriteRatio }) {
   const dependencySensitive = tasks.some(task => (task.dependsOn ?? []).length > 0)
   const pools = tasks.map(task => candidatePool(rows, task, weights, text, complexity, cacheReadRatio, cacheWriteRatio, dependencySensitive))
-  const result = solveCandidateAssignments({ tasks, pools: pools.map((pool, index) => pool.options.map(option => ({
+  const solverPools = pools.map((pool, index) => pool.options.map(option => ({
     route: routeKey(option.row.provider, option.row.model), score: option.decision.score, cost: option.cost,
     actionId: option.row.actionId, handoffRoute: routeKey(option.row.provider, option.row.model),
     qualityShortfall: Math.max(0, option.decision.floor - qualityForTask(option.row, tasks[index].type)),
     pricingKnown: option.row.pricing !== null, payload: option,
-  }))), budget, beamWidth: ROUTING_BEAM_WIDTH, minimizeCost })
+  })))
+  return { pools, solverPools }
+}
+
+function solveAssignments({ tasks, pools, solverPools, budget, minimizeCost = false }) {
+  const result = solveCandidateAssignments({ tasks, pools: solverPools, budget, beamWidth: ROUTING_BEAM_WIDTH, minimizeCost })
   if (!result) return null
   return {
     ...result,
@@ -901,8 +931,7 @@ function solveAssignments({ rows, tasks, weights, text, complexity, budget, cach
   }
 }
 
-export function buildPlan({ text = '', available = [], mode = 'collective', pricing = {}, liveBench = null, liveBenchError = '', dataVersions = null, learning = null, routingEvidence = null, budgetUsd = 0, cacheReadRatio = 0, cacheWriteRatio = 0, preset = DEFAULT_ROUTING_PRESET } = {}) {
-  const presetId = normalizeRoutingPreset(preset)
+function describePlanningTask(text) {
   const firstLine = String(text ?? '').split(/\r?\n/u)[0].trim()
   const transformOnly = /^(?:请|帮我)?(?:总结|概括|翻译|摘要|解释)(?:以下|下列|下面|这份|这些)/u.test(firstLine)
     && !/(?:执行|完成|实施|分配)/u.test(firstLine)
@@ -913,6 +942,12 @@ export function buildPlan({ text = '', available = [], mode = 'collective', pric
     ? { value: Math.max(0.66, assessed.value), band: 'complex' }
     : assessed
   const taskType = classifyTask(transformOnly ? firstLine : text)
+  return { complexity, compound, taskType }
+}
+
+export function buildPlan({ text = '', available = [], mode = 'collective', pricing = {}, liveBench = null, liveBenchError = '', dataVersions = null, learning = null, routingEvidence = null, budgetUsd = 0, cacheReadRatio = 0, cacheWriteRatio = 0, preset = DEFAULT_ROUTING_PRESET } = {}) {
+  const presetId = normalizeRoutingPreset(preset)
+  const { complexity, compound, taskType } = describePlanningTask(text)
   const weights = presetWeights(OBJECTIVE_WEIGHTS[complexity.band], presetId)
   const discovered = Array.isArray(available)
     ? available.map(entry => {
@@ -1017,42 +1052,21 @@ export function buildPlan({ text = '', available = [], mode = 'collective', pric
     && !rows.some(row => row.inputModalities.length === 0 || row.inputModalities.includes('image')))
     .map(task => task.id)
   const budget = Number(budgetUsd)
-  const utilityPlan = solveAssignments({
+  const assignmentPools = prepareAssignmentPools({
     rows,
     tasks: taskNodes,
     weights,
     text,
     complexity: complexity.band,
-    budget: Number.POSITIVE_INFINITY,
     cacheReadRatio,
     cacheWriteRatio,
   })
-  const budgetPlan = budget > 0
-    ? solveAssignments({
-      rows,
-      tasks: taskNodes,
-      weights,
-      text,
-      complexity: complexity.band,
-      budget,
-      cacheReadRatio,
-      cacheWriteRatio,
-    })
-    : null
+  const solve = (limit, minimizeCost = false) => solveAssignments({ tasks: taskNodes, ...assignmentPools, budget: limit, minimizeCost })
+  const budgetPlan = budget > 0 ? solve(budget) : null
   const minimumCostPlan = budget > 0 && budgetPlan === null
-    ? solveAssignments({
-      rows,
-      tasks: taskNodes,
-      weights,
-      text,
-      complexity: complexity.band,
-      budget: Number.POSITIVE_INFINITY,
-      cacheReadRatio,
-      cacheWriteRatio,
-      minimizeCost: true,
-    })
+    ? solve(Number.POSITIVE_INFINITY, true)
     : null
-  const optimized = budget > 0 ? (budgetPlan ?? minimumCostPlan ?? utilityPlan) : utilityPlan
+  const optimized = budgetPlan ?? minimumCostPlan ?? solve(Number.POSITIVE_INFINITY)
   const assignments = optimized?.assignments ?? []
   const usedRoutes = optimized?.usedRoutes ?? new Set()
   const constraintRelaxed = (optimized?.relaxedCount ?? 0) > 0

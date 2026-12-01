@@ -9,7 +9,7 @@ import { boundedInteger, text, valueOf } from './router-core-utils.mjs'
 import { buildTeamRunRecord, buildToolRunRecord, mergeRerun, spending, storedResults, teamExecutionResults } from './run-ledger.mjs'
 import { consultConfiguredModel, consultWithQualityGate, dynamicOptions, executionHooks, officialExecutionFor, officialTeamFunding, planDataOptions, routesWithLearning, routingSavedState, validateManualTools } from './router-planning.mjs'
 import { createBudgetReservations, reservationSpending } from './budget-reservations.mjs'
-import { createPlanFromRoutes } from './harness-plan.mjs'
+import { estimateDirectPlanCost } from './harness-plan.mjs'
 import { DEFAULT_OFFICIAL_MODEL, authorizeOfficialRequest, officialAdmissionAvailable } from './bot-official-execution.mjs'
 import { DEFAULT_ROUTING_PRESET } from './routing-presets.mjs'
 import { downstreamPackageIds, rerunAssignmentPackage, taskTextProblem } from './task-executors.mjs'
@@ -424,7 +424,7 @@ export async function planToolRun(ctx, config, args = {}, { signal } = {}) {
   const admission = await authorizeOfficialRequest(ctx, { toolId, mode, executionEnvironment: 'harness',
     ...(text(args.cliModel) ? { cliModel: text(args.cliModel) } : modelId ? { cliModel: modelId } : {}) })
   modelId = admission.modelId
-  const estimate = route ? createPlanFromRoutes(taskText, routes, { mode: 'direct', directProvider: route.provider, directModel: route.model }).estimatedCost : null
+  const estimate = route ? estimateDirectPlanCost(taskText, routes, { directProvider: route.provider, directModel: route.model }) : null
   const funding = initialFunding(route ?? {}, { ...accountingContext(null, routes, true), toolId })
   const apiEstimate = funding.billing === 'subscription' ? 0 : estimate
   const budget = budgetFor(config, await savedState(), apiEstimate, { apiExposure: funding.billing === 'api' })
