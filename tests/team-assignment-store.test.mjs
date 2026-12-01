@@ -8,6 +8,36 @@ const spec = (over = {}) => ({ parentBot: 'main', targetBot: 'worker', originKey
 function fixture(t, options = {}) { const root = resolve('tmp/integration/team-runtime/store'); mkdirSync(root, { recursive: true }); const file = options.file ?? join(mkdtempSync(join(root, 'db-')), 'assignments.sqlite'); const store = createTeamAssignmentStore({ Database, file, ...options }); t.after(() => store.close()); return { store, file } }
 const running = (store, row) => { store.admit(row.assignmentId); store.beginDispatch(row.assignmentId, { mode: 'independent', workThreadKey: row.workThreadKey }, `target-${row.assignmentId}`) }
 
+test('scheduler reads decode only live rows and keep notification order anchored at the first child', t => {
+  const { store, file } = fixture(t, { now: () => 3_000 })
+  const db = new Database(file)
+  try {
+    const insert = db.prepare('INSERT INTO bot_team_rows_v2 VALUES(?,?,?,?,?,?)')
+    db.transaction(() => {
+      for (let i = 0; i < 1_000; i++) {
+        const id = `fixture-${i}`
+        const row = { ...spec(), assignmentId: id, createdAt: i, state: 'settled', notificationGroup: i === 0 ? 'last' : id }
+        insert.run(id, row.parentBot, row.originKey, row.state, i, JSON.stringify(row))
+      }
+    })()
+  } finally { db.close() }
+  const queued = store.create(spec({ workThreadKey: 'queued', requestKey: 'queued' })).assignment
+  const pending = store.create(spec({ workThreadKey: 'pending', requestKey: 'pending' })).assignment
+  running(store, pending)
+  for (const key of ['first', 'last']) {
+    const item = store.create(spec({ workThreadKey: key, requestKey: key })).assignment
+    running(store, item); store.settle(item.assignmentId, { outcome: 'succeeded' })
+  }
+  const all = store.all()
+  const parse = t.mock.method(JSON, 'parse')
+  assert.deepEqual(store.dispatchable(), all.filter(row => row.state === 'queued'))
+  assert.equal(parse.mock.callCount(), 1)
+  assert.equal(store.dispatchable()[0].assignmentId, queued.assignmentId)
+  assert.deepEqual(store.rowsForReconcile(), all.filter(row => row.state === 'running'))
+  assert.deepEqual(store.resumeDue().map(row => row.notificationGroup), ['last', 'first'])
+  assert.equal(parse.mock.callCount(), 5)
+})
+
 test('atomic fanout idempotency binds the full request, independent of child IDs', t => {
   const { store } = fixture(t)
   const specs = [spec(), spec({ targetBot: 'second', workThreadKey: 'standing-two' })]

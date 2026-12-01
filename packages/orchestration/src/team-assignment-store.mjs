@@ -36,6 +36,7 @@ export function createTeamAssignmentStore({ Database, file, now = Date.now, maxR
     db.transaction(() => {
       const owner = db.prepare('SELECT * FROM bot_team_owner_v2 WHERE slot=1').get()
       if (owner?.active && isProcessAlive(owner.pid)) fail('TEAM_STORE_ALREADY_OWNED')
+      db.exec('CREATE INDEX IF NOT EXISTS bot_team_rows_state_v2 ON bot_team_rows_v2(state,created,id)')
       db.prepare('INSERT OR REPLACE INTO bot_team_owner_v2(slot,token,pid,active) VALUES(1,?,?,1)').run(ownerId, process.pid)
     }).immediate()
   } catch (error) { db.close(); throw error }
@@ -45,6 +46,10 @@ export function createTeamAssignmentStore({ Database, file, now = Date.now, maxR
   }
   const read = id => { const row = db.prepare('SELECT data FROM bot_team_rows_v2 WHERE id=?').get(id); return row ? JSON.parse(row.data) : null }
   const all = () => { assertOpen(); return db.prepare('SELECT data FROM bot_team_rows_v2 ORDER BY created,id').all().map(row => JSON.parse(row.data)) }
+  const byState = state => {
+    assertOpen()
+    return db.prepare('SELECT data FROM bot_team_rows_v2 WHERE state=? ORDER BY created,id').all(state).map(row => JSON.parse(row.data))
+  }
   const save = row => db.prepare('INSERT OR REPLACE INTO bot_team_rows_v2(id,parent,origin,state,created,data) VALUES(?,?,?,?,?,?)').run(row.assignmentId, row.parentBot, row.originKey, row.state, row.createdAt, JSON.stringify(row))
   const mutate = (id, predicate, change) => {
     assertOpen()
@@ -77,9 +82,19 @@ export function createTeamAssignmentStore({ Database, file, now = Date.now, maxR
       const batch = db.prepare('SELECT * FROM bot_team_batches_v2 WHERE parent=? AND origin=? AND request=?').get(parentBot, originKey, requestKey)
       if (batch) return batch.hash === identity ? { status: 'replayed', assignments: JSON.parse(batch.ids).map(read) } : { status: 'conflict' }
       if (db.prepare('SELECT count(*) n FROM bot_team_rows_v2').get().n + specs.length > maxRows) fail('TEAM_STORE_ROW_LIMIT')
-      const rows = all()
+      const matching = db.prepare(`SELECT data FROM bot_team_rows_v2 WHERE parent=? AND origin=?
+        AND json_extract(data,'$.targetBot') IS ? AND json_extract(data,'$.workThreadKey') IS ?
+        AND json_extract(data,'$.mode') IS ? ORDER BY created DESC,id DESC`)
       const decisions = specs.map(spec => {
-        const match = rows.slice().reverse().find(row => row.parentBot === parentBot && row.originKey === originKey && row.targetBot === spec.targetBot && row.workThreadKey === spec.workThreadKey && row.mode === spec.mode && (spec.rework || row.briefHash === spec.briefHash && (row.parentAssignmentId ?? row.createdByTurn) === (spec.parentAssignmentId ?? spec.createdByTurn)))
+        let match
+        for (const { data } of matching.iterate(parentBot, originKey, spec.targetBot ?? null, spec.workThreadKey ?? null, spec.mode ?? null)) {
+          const row = JSON.parse(data)
+          if (row.targetBot !== spec.targetBot || row.workThreadKey !== spec.workThreadKey || row.mode !== spec.mode) continue
+          if (spec.rework || row.briefHash === spec.briefHash && (row.parentAssignmentId ?? row.createdByTurn) === (spec.parentAssignmentId ?? spec.createdByTurn)) {
+            match = row
+            break
+          }
+        }
         if (match && spec.rework && !terminal(match) && !match.outcome) fail(TEAM_CODES.REWORK_NOT_TERMINAL)
         if (match && !spec.rework) return { row: match, duplicate: true }
         const timestamp = now()
@@ -114,16 +129,34 @@ export function createTeamAssignmentStore({ Database, file, now = Date.now, maxR
       return { ...(parent ?? { targetBot: botId, parentBot: botId, lineage: [botId], rootBot: botId, depth: 0, mode: 'work', origin: resume.origin }),
         resumeAssignmentId: resume.assignmentId, cancelRequestedAt: resume.cancelRequestedAt ?? parent?.cancelRequestedAt ?? null }
     },
-    dispatchable: () => all().filter(row => row.state === 'queued'),
-    rowsForReconcile: () => all().filter(row => row.state === 'running'),
+    dispatchable: () => byState('queued'),
+    rowsForReconcile: () => byState('running'),
     resumeDue() {
+      assertOpen()
+      const rows = db.prepare(`WITH ready AS (
+        SELECT r.*, coalesce(json_extract(r.data,'$.notificationGroup'),r.id) AS group_id
+        FROM bot_team_rows_v2 r WHERE r.state='waiting'
+          AND json_extract(r.data,'$.resumeState')='waiting' AND json_type(r.data,'$.cancelRequestedAt')='null'
+          AND coalesce(json_extract(r.data,'$.inboxState'),'unread')='unread'
+      )
+      SELECT r.data, first.id AS group_anchor FROM ready r
+      JOIN bot_team_rows_v2 first ON first.id=(
+        SELECT g.id FROM bot_team_rows_v2 g WHERE g.parent=r.parent AND g.origin=r.origin
+          AND coalesce(json_extract(g.data,'$.notificationGroup'),g.id) IS r.group_id
+        ORDER BY g.created,g.id LIMIT 1
+      )
+      WHERE NOT EXISTS (
+        SELECT 1 FROM bot_team_rows_v2 pending WHERE pending.parent=r.parent AND pending.origin=r.origin
+          AND coalesce(json_extract(pending.data,'$.notificationGroup'),pending.id) IS r.group_id
+          AND pending.state IN ('queued','admitting','running')
+      ) ORDER BY first.created,first.id,r.created,r.id`).iterate()
       const groups = new Map()
-      for (const row of all()) { const key = JSON.stringify([row.parentBot, row.originKey, row.notificationGroup ?? row.assignmentId]); const group = groups.get(key) ?? []; group.push(row); groups.set(key, group) }
-      return [...groups.values()].flatMap(group => {
-        if (group.some(row => ['queued', 'admitting', 'running'].includes(row.state))) return []
-        const ready = group.filter(row => row.state === 'waiting' && row.resumeState === 'waiting' && row.cancelRequestedAt === null && (row.inboxState ?? 'unread') === 'unread')
-        return ready.length ? [{ ...ready[0], resumeIds: ready.map(row => row.assignmentId) }] : []
-      })
+      for (const { data, group_anchor } of rows) {
+        const row = JSON.parse(data)
+        if (!groups.has(group_anchor)) groups.set(group_anchor, { ...row, resumeIds: [] })
+        groups.get(group_anchor).resumeIds.push(row.assignmentId)
+      }
+      return [...groups.values()]
     },
     observeInput(parent, origin, seq) { assertOpen(); if (!Number.isSafeInteger(seq) || seq < 0) fail('TEAM_INPUT_SEQUENCE_INVALID'); db.prepare('INSERT INTO bot_team_inputs_v1(parent,origin,seq) VALUES(?,?,?) ON CONFLICT(parent,origin) DO UPDATE SET seq=MAX(seq,excluded.seq)').run(parent, origin, seq) },
     inputSnapshot(parent, origin) { assertOpen(); return 'sdk:' + (db.prepare('SELECT seq FROM bot_team_inputs_v1 WHERE parent=? AND origin=?').get(parent, origin)?.seq ?? 0) },
