@@ -37,7 +37,7 @@ export function defaultBotSettings() {
 }
 
 /** Closed stored schema. No executable paths, installer URLs, credentials or arbitrary roots. */
-export function normalizeBotSettings(input) {
+export function normalizeBotSettings(input, { allowLegacyRouting = false } = {}) {
   keys(input, ['schemaVersion', 'enabled', 'model', 'officialTools', 'machineGrants', 'capabilities', 'workspaceRef', 'funding', 'maxConcurrentTasks', 'routing', 'mainRoutes'], 'settings')
   const value = { ...defaultBotSettings(), ...input }
   if (value.schemaVersion !== 1) fail('BOT_SETTINGS_VERSION_UNSUPPORTED', 'Bot 绑定版本不受支持，请升级宿主。')
@@ -64,17 +64,10 @@ export function normalizeBotSettings(input) {
   }).sort((a, b) => `${a.machineId}/${a.rootId}`.localeCompare(`${b.machineId}/${b.rootId}`))
   unique(value.machineGrants.map(grant => `${grant.machineId}/${grant.rootId}`), 'machineGrants')
   if (value.routing !== null) {
-    keys(value.routing, ['preset', 'dailyBudgetUsd', 'monthlyBudgetUsd'], 'routing')
-    if (value.routing.preset !== undefined && !['economy', 'balanced', 'quality'].includes(value.routing.preset)) fail('BOT_SETTINGS_INVALID', '路由预设必须是 economy / balanced / quality。', { field: 'routing.preset' })
-    for (const field of ['dailyBudgetUsd', 'monthlyBudgetUsd']) {
-      const budget = value.routing[field]
-      if (budget !== undefined && budget !== null && !(typeof budget === 'number' && Number.isFinite(budget) && budget >= 0)) fail('BOT_SETTINGS_INVALID', '预算必须是非负数字或 null。', { field: `routing.${field}` })
-    }
-    value.routing = {
-      preset: value.routing.preset ?? null,
-      dailyBudgetUsd: value.routing.dailyBudgetUsd ?? null,
-      monthlyBudgetUsd: value.routing.monthlyBudgetUsd ?? null,
-    }
+    keys(value.routing, allowLegacyRouting ? ['preset', 'dailyBudgetUsd', 'monthlyBudgetUsd'] : ['preset'], 'routing')
+    const { preset } = value.routing
+    if (preset != null && !['economy', 'balanced', 'quality'].includes(preset)) fail('BOT_SETTINGS_INVALID', '路由预设必须是 economy / balanced / quality。', { field: 'routing.preset' })
+    value.routing = preset == null ? null : { preset }
   }
   value.capabilities = [...list(value.capabilities, 128, 'capabilities')].sort()
   if (value.capabilities.some(id => !token(id))) fail('BOT_SETTINGS_INVALID', '能力 ID 无效。', { field: 'capabilities' })
@@ -270,7 +263,7 @@ export function openBotSettings({ Database, file, catalogFor = () => ({}), botEx
     if (!row) { cache.delete(botId); return { botId, revision: 0, settings: defaultBotSettings(), updatedAt: null, retired: false, migration: null } }
     if (row.schema_version !== 1) fail('BOT_SETTINGS_VERSION_UNSUPPORTED', '此 Bot 的绑定记录版本不受支持。')
     if (Buffer.byteLength(row.settings_json) > 64 * 1024) fail('BOT_SETTINGS_CORRUPT', 'Bot 绑定记录超过大小限制。')
-    const record = { botId, revision: row.revision, settings: normalizeBotSettings(JSON.parse(row.settings_json)), updatedAt: row.updated_ms, retired: Boolean(row.retired), migration: row.migration_json ? JSON.parse(row.migration_json) : null }
+    const record = { botId, revision: row.revision, settings: normalizeBotSettings(JSON.parse(row.settings_json), { allowLegacyRouting: true }), updatedAt: row.updated_ms, retired: Boolean(row.retired), migration: row.migration_json ? JSON.parse(row.migration_json) : null }
     cache.set(botId, record); return record
   }
   const evaluate = record => {

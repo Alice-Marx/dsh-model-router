@@ -154,11 +154,7 @@ export function seedForm(record, accounts) {
     maxConcurrentTasks: textOf(settings.maxConcurrentTasks),
     // The funding scope's own limits, not an invented default.
     accountDaily: textOf(fundingAccount?.dailyLimitUsd), accountMonthly: textOf(fundingAccount?.monthlyLimitUsd),
-    routing: {
-      preset: settings.routing?.preset ?? '',
-      dailyBudgetUsd: textOf(settings.routing?.dailyBudgetUsd),
-      monthlyBudgetUsd: textOf(settings.routing?.monthlyBudgetUsd),
-    },
+    routing: { preset: settings.routing?.preset ?? '' },
   }
 }
 
@@ -181,11 +177,6 @@ export function buildBinding({ form, model, account, machine, root }) {
     const dailyCalls = numberOrNull(form.dailyCalls), monthlyCalls = numberOrNull(form.monthlyCalls)
     funding.subscription = dailyCalls === null || monthlyCalls === null ? null : { dailyCalls, monthlyCalls }
   }
-  const routing = {
-    preset: form.routing.preset === '' ? null : form.routing.preset,
-    dailyBudgetUsd: numberOrNull(form.routing.dailyBudgetUsd),
-    monthlyBudgetUsd: numberOrNull(form.routing.monthlyBudgetUsd),
-  }
   return {
     schemaVersion: BOT_BINDING_SCHEMA,
     enabled: form.enabled === true,
@@ -197,14 +188,14 @@ export function buildBinding({ form, model, account, machine, root }) {
     workspaceRef: machine && root ? { kind: machine.location ?? 'local', machineId: machine.machineId, rootId: root.rootId } : null,
     funding,
     maxConcurrentTasks: numberOrNull(form.maxConcurrentTasks),
-    routing: routing.preset === null && routing.dailyBudgetUsd === null && routing.monthlyBudgetUsd === null ? null : routing,
+    routing: form.routing.preset ? { preset: form.routing.preset } : null,
   }
 }
 
 const apiFields = [
   ['input', '输入价格（USD / 百万 Token）'], ['output', '输出价格（USD / 百万 Token）'],
   ['maxInputTokens', '最大输入 Token'], ['maxOutputTokens', '最大输出 Token'],
-  ['daily', 'Bot 每日预算（USD）'], ['monthly', 'Bot 每月预算（USD）'],
+  ['daily', 'Bot 每日 API 资金预算（USD）'], ['monthly', 'Bot 每月 API 资金预算（USD）'],
 ]
 const subscriptionFields = [['dailyCalls', '每日订阅调用次数'], ['monthlyCalls', '每月订阅调用次数']]
 

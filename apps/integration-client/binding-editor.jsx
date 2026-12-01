@@ -239,8 +239,8 @@ export function BotBindingEditor({ bot, record, accounts, dispatch, busy, hostSc
                 <label className="bb-field"><span>输出价格（USD / 百万 Token）</span><input type="number" min="0" step="0.000001" value={form.output} onChange={event => edit({ output: event.target.value })} /></label>
                 <label className="bb-field"><span>最大输入 Token</span><input type="number" min="1" step="1" value={form.maxInputTokens} onChange={event => edit({ maxInputTokens: event.target.value })} /></label>
                 <label className="bb-field"><span>最大输出 Token</span><input type="number" min="1" step="1" value={form.maxOutputTokens} onChange={event => edit({ maxOutputTokens: event.target.value })} /></label>
-                <label className="bb-field"><span>Bot 每日预算（USD）</span><input type="number" min="0" step="0.01" value={form.daily} onChange={event => edit({ daily: event.target.value })} /></label>
-                <label className="bb-field"><span>Bot 每月预算（USD）</span><input type="number" min="0" step="0.01" value={form.monthly} onChange={event => edit({ monthly: event.target.value })} /></label>
+                <label className="bb-field"><span>Bot 每日 API 资金预算（USD）</span><input type="number" min="0" step="0.01" value={form.daily} onChange={event => edit({ daily: event.target.value })} /></label>
+                <label className="bb-field"><span>Bot 每月 API 资金预算（USD）</span><input type="number" min="0" step="0.01" value={form.monthly} onChange={event => edit({ monthly: event.target.value })} /></label>
               </div>
               <p className="bb-note">价格与请求上界由 Bot 绑定自己承担，即使别的 Bot 用同一个模型。留空的字段会按“未配置”提交，不会变成 0。</p>
             </> : <>
@@ -282,8 +282,6 @@ export function BotBindingEditor({ bot, record, accounts, dispatch, busy, hostSc
               <select aria-label={`${bot?.name ?? ''} 的路由预设`} value={form.routing.preset} onChange={event => edit({ routing: { ...form.routing, preset: event.target.value } })}>
                 {ROUTING_PRESETS.map(item => <option key={item.value || 'global'} value={item.value}>{item.label}</option>)}</select></label>
             <div className="bb-fields">
-              <label className="bb-field"><span>每日预算（USD）</span><input type="number" min="0" step="0.01" value={form.routing.dailyBudgetUsd} onChange={event => edit({ routing: { ...form.routing, dailyBudgetUsd: event.target.value } })} placeholder="留空表示不单独限制" /></label>
-              <label className="bb-field"><span>每月预算（USD）</span><input type="number" min="0" step="0.01" value={form.routing.monthlyBudgetUsd} onChange={event => edit({ routing: { ...form.routing, monthlyBudgetUsd: event.target.value } })} placeholder="留空表示不单独限制" /></label>
             </div>
           </fieldset>
         </div>

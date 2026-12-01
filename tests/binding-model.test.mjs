@@ -69,7 +69,7 @@ test('binding state: the stored payload keeps the committed shape', () => {
   const built = buildBinding({ form: form({ enabled: true, provider: 'openai', model: 'openai/gpt-5', workspace: 'local-host/default', workspaceMode: 'workspace-write',
       fundingMode: 'api', input: '1', output: '2', maxInputTokens: '1000', maxOutputTokens: '4096', daily: '5', monthly: '50',
       capabilities: ['model-inference'], officialTools: [{ toolId: 'codex', cliModel: 'gpt-5-codex', mode: 'read-only' }],
-      routing: { preset: 'balanced', dailyBudgetUsd: '', monthlyBudgetUsd: '' } }),
+      routing: { preset: 'balanced' } }),
     model: findModel(catalog, 'openai/gpt-5'), account: accounts.items[0], machine: catalog.machines[0], root: catalog.machines[0].roots[0] })
   assert.equal(built.schemaVersion, 1)
   assert.deepEqual(built.model, { provider: 'openai', model: 'gpt-5' })
@@ -78,7 +78,7 @@ test('binding state: the stored payload keeps the committed shape', () => {
   assert.deepEqual(built.workspaceRef, { kind: 'local', machineId: 'local-host', rootId: 'default' })
   assert.deepEqual(built.funding.pricing, { input: 1, output: 2 })
   assert.deepEqual(built.funding.request, { maxInputTokens: 1000, maxOutputTokens: 4096 })
-  assert.deepEqual(built.routing, { preset: 'balanced', dailyBudgetUsd: null, monthlyBudgetUsd: null })
+  assert.deepEqual(built.routing, { preset: 'balanced' })
   assert.equal(built.maxConcurrentTasks, 2)
 })
 
@@ -88,7 +88,7 @@ test('binding state: seeding reads committed values instead of inventing default
     workspaceRef: { kind: 'local', machineId: 'local-host', rootId: 'default' },
     machineGrants: [{ machineId: 'local-host', rootId: 'default', mode: 'read-only', capabilities: [] }],
     funding: { mode: 'subscription', scopeId: 'scope-openai', pricing: null, request: null, dailyBudgetUsd: null, monthlyBudgetUsd: null, subscription: { dailyCalls: 20, monthlyCalls: 200 } },
-    routing: { preset: null, dailyBudgetUsd: null, monthlyBudgetUsd: null } }) }), accounts)
+    routing: null }) }), accounts)
   assert.equal(seeded.provider, 'openai')
   assert.equal(seeded.model, 'openai/gpt-5')
   assert.equal(seeded.workspace, 'local-host/default')
