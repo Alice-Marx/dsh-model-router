@@ -216,8 +216,9 @@ function validateCommon (options) {
 
 async function guard (options) {
   if (options.signal?.aborted) fail('MIGRATION_ATTESTATION_CANCELLED')
-  let held = false
-  try { held = await options.assertExclusive() } catch {}
+  let held
+  try { held = await options.assertExclusive() }
+  catch (cause) { throw Object.assign(new Error('MIGRATION_ATTESTATION_EXCLUSIVE_REQUIRED', { cause }), { code: 'MIGRATION_ATTESTATION_EXCLUSIVE_REQUIRED' }) }
   if (held !== true) fail('MIGRATION_ATTESTATION_EXCLUSIVE_REQUIRED')
 }
 
