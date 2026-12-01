@@ -40,6 +40,9 @@
       "scripts/integration-task-probe.mjs"
     ],
     [
+      "scripts/integration-finance-probe.mjs"
+    ],
+    [
       "--test",
       "tests/bot-routing.test.mjs"
     ],
@@ -98,6 +101,10 @@
       "tests/contracts.test.mjs",
       "tests/architecture-boundaries.test.mjs",
       "tests/test-plan-coverage.test.mjs",
+      "tests/source-manifest.test.mjs",
+      "tests/direct-plan-cost.test.mjs",
+      "tests/bot-settings-routing.test.mjs",
+      "tests/funding-admission.test.mjs",
       "tests/chat-surface.integration.test.mjs",
       "tests/bot-surface.test.mjs",
       "tests/chat-design.test.mjs",
@@ -243,7 +250,6 @@
     ]
   ],
   "excluded": {
-    "tests/product-refresh-order.test.mjs": "依赖 tests/fixtures 夹具，精简发布树不包含该目录；在 GitLab 全量树运行。",
-    "tests/sqlite-router-state.native.mjs": "原生规格需要 scripts/integration-task-probe.mjs 提供的已验证驱动，精简发布树不带该脚本；在 GitLab 全量树运行。"
+    "tests/product-refresh-order.test.mjs": "依赖 tests/fixtures 夹具，精简发布树不包含该目录；在 GitLab 全量树运行。"
   }
 }
