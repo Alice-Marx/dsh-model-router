@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(import.meta.dirname, '..')
 const ASSETS = join(ROOT, 'assets/model-avatars')
 const OUTPUT = join(ROOT, 'modules/bot-runtime/product-overlay/files/src/client/model-avatar-catalog.js')
+const VENDOR = join(ROOT, 'modules/bot-runtime/vendor/ds-bot/src/client/model-avatar-catalog.js')
 
 export async function generateModelAvatarCatalog({ check = false } = {}) {
   const manifest = JSON.parse(await readFile(join(ASSETS, 'generation-manifest.json'), 'utf8'))
@@ -38,6 +39,8 @@ export async function generateModelAvatarCatalog({ check = false } = {}) {
   if (check) {
     const current = await readFile(OUTPUT, 'utf8').catch(() => '')
     assert.equal(current.replace(/\r\n/g, '\n'), code, 'model avatar catalog is stale; run node scripts/build-model-avatar-catalog.mjs')
+    const vendor = await readFile(VENDOR, 'utf8').catch(() => '')
+    assert.ok(vendor === current, 'vendor model avatar catalog differs from the overlay; synchronize the pinned DS Bot source')
   } else {
     await mkdir(dirname(OUTPUT), { recursive: true })
     await writeFile(OUTPUT, code)
