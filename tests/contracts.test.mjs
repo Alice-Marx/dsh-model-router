@@ -31,7 +31,7 @@ test('contracts: validation names the exact path that broke', () => {
 })
 
 test('contracts: every committed fixture passes its own schema', async () => {
-  const dirs = ['task-request/v1', 'task-event/v1', 'product-action/v1', 'product-action/v2', 'product-action/v3']
+  const dirs = ['task-request/v1', 'task-event/v1', 'product-action/v1', 'product-action/v2', 'product-action/v3', 'product-action/v4']
   for (const id of dirs) {
     const base = join(root, 'contracts', ...id.split('/'))
     const schema = JSON.parse(await readFile(join(base, 'schema.json'), 'utf8'))
@@ -57,12 +57,14 @@ test('contracts: a changed fixture or schema is refused, and the message says wh
   const work = await mkdtemp(join(tmpdir(), 'contracts-'))
   try {
     await cp(join(root, 'contracts'), join(work, 'contracts'), {recursive: true})
-    await cp(join(root, 'scripts', 'check-contracts.mjs'), join(work, 'scripts', 'check-contracts.mjs'))
-    await cp(join(root, 'packages', 'orchestration', 'src', 'product-composition.mjs'), join(work, 'packages', 'orchestration', 'src', 'product-composition.mjs'))
-    await cp(join(root, 'contracts', 'product-action', 'v1', 'actions.json'), join(work, 'contracts', 'product-action', 'v1', 'actions.json'))
+    for (const file of ['scripts/check-contracts.mjs', 'scripts/product-action-inventory.mjs',
+      'packages/orchestration/src/product-composition.mjs', 'modules/bot-runtime/read-model.mjs']) {
+      await cp(join(root, file), join(work, file))
+    }
 
     const run = () => spawnSync(process.execPath, [join(work, 'scripts', 'check-contracts.mjs')], {encoding: 'utf8', cwd: work})
-    assert.equal(run().status, 0, 'the untouched copy passes')
+    const original = run()
+    assert.equal(original.status, 0, original.stderr)
 
     // A fixture that no longer matches its schema fails with its own coordinate.
     const fixture = join(work, 'contracts', 'task-request', 'v1', 'fixtures', 'retry.json')
