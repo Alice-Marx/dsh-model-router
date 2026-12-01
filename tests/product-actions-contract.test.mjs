@@ -13,14 +13,17 @@ const inventory = productActionInventory(door, source)
 
 test('product channel: every action a panel dispatches is registered in the composition', () => {
   const client = new URL('../apps/integration-client/', import.meta.url)
-  const missing = []
+  const missing = [], scanned = new Set()
   for (const file of globSync('**/*', { cwd: fileURLToPath(client) })) {
     if (!/\.(?:m?js|jsx)$/.test(file) || file === 'api.mjs') continue
     for (const action of new Set(clientActionNames(readFileSync(new URL(file.replaceAll('\\', '/'), client), 'utf8')))) {
+      scanned.add(action)
       if (!inventory.get(action)) missing.push(`${file}: ${action}`)
     }
   }
   assert.deepEqual(missing, [], `these actions are dispatched by the UI but registered nowhere: ${missing.join(', ')}`)
+  for (const action of ['library.list', 'data.sql', 'task.retry', 'threads.open', 'nativeActivity.list',
+    'machine.host.configure', 'notifications.markAll', 'botRoutingDecide']) assert.ok(scanned.has(action), action)
 })
 
 test('product channel: every allowed action declares and enforces its caller', () => {

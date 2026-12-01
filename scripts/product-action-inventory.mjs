@@ -29,9 +29,13 @@ export function productActionInventory(door, composition) {
 }
 
 export function clientActionNames(source) {
-  const dispatch = [...source.matchAll(/\bdispatch\s*\(\s*(['"])([a-zA-Z][\w.]*)\1/g)].map(match => match[2])
-  const taskButtons = [...source.matchAll(/\brun\s*\(\s*(['"])(task\.[\w.]+)\1/g)].map(match => match[2])
+  const calls = [...source.matchAll(/\b(dispatch|call|run|write|requestAction|request|send|read)\s*\(\s*(['"])([a-zA-Z][\w.]*)\2/g)]
+    .filter(([, fn, , name]) => fn === 'dispatch' || name.includes('.') || /^bot(?:Routing|Runtime)[A-Z]/.test(name))
+    .map(match => match[3])
+  // The local computer panel's run helper takes a button label before its action.
+  const labelled = [...source.matchAll(/\brun\s*\(\s*['"][\w-]+['"]\s*,\s*(['"])([a-zA-Z][\w]*\.[\w.]+)\1/g)]
+    .map(match => match[2])
   const threads = /\bconst THREAD_ACTIONS = Object\.freeze\(\{([\s\S]*?)\}\)/.exec(source)
   const activity = /\bconst NATIVE_ACTIVITY_ACTION = (['"])([\w.]+)\1/.exec(source)
-  return [...dispatch, ...taskButtons, ...literals(threads?.[1] ?? ''), ...(activity ? [activity[2]] : [])]
+  return [...calls, ...labelled, ...literals(threads?.[1] ?? ''), ...(activity ? [activity[2]] : [])]
 }
