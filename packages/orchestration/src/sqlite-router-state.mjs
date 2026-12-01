@@ -95,7 +95,7 @@ export async function openSqliteRouterState({Database,file,legacyFile,now=Date.n
     const row=db.prepare('SELECT * FROM router_meta WHERE singleton=1').get(),m=migration()
     if(!row||row.schema_version!==2||m?.phase!=='active'||m.id!==epoch)fail('ROUTER_AUTHORITY_INACTIVE')
     const value={...JSON.parse(row.payload),runs:db.prepare('SELECT payload FROM router_runs ORDER BY rowid').all().map(r=>JSON.parse(r.payload)),budgetReservations:Object.fromEntries(db.prepare('SELECT id,payload FROM router_holds').all().map(r=>[r.id,JSON.parse(r.payload)]))}
-    return {revision:row.revision,state:inspectRouterState(value)}
+    return {revision:row.revision,state:inspectRouterState(value,{owned:true})}
   })()
   const markerFor=m=>({version:4,migration:{kind:'sqlite-router-ledger',id:m.id,sourceHash:m.source_hash,backup:basename(m.backup)}})
   const markerMatches=(parsed,m)=>parsed?.version===4&&parsed.migration?.kind==='sqlite-router-ledger'&&parsed.migration.id===m.id&&parsed.migration.sourceHash===m.source_hash&&parsed.migration.backup===basename(m.backup)
@@ -166,13 +166,13 @@ export async function openSqliteRouterState({Database,file,legacyFile,now=Date.n
     if(modelReceipt)modelReceipt=normalizeModelReceipt(modelReceipt)
     const next=chain.then(async()=>{
       for(let tries=0;tries<16;tries++){
-        await checkMarker();const before=snapshot(),candidate=structuredClone(before.state)
+        await checkMarker();const {revision,state:candidate}=snapshot()
         const result=await change(candidate),returned=result===undefined?undefined:structuredClone(result)
         try{
           const publish=await transact(()=>{
             const m=migration(),row=db.prepare('SELECT revision FROM router_meta WHERE singleton=1').get()
             if(m?.id!==epoch||m.phase!=='active')fail('ROUTER_AUTHORITY_INACTIVE')
-            if(row.revision!==before.revision)fail('ROUTER_STATE_CONFLICT')
+            if(row.revision!==revision)fail('ROUTER_STATE_CONFLICT')
             if(modelReceipt&&result?.accepted!==false)applyReceipt(modelReceipt)
             const publish=prepareTaskAdmission(admission,db,candidate,result)
             if(publish)atomicStep('task-linked-before-money')
@@ -187,7 +187,7 @@ export async function openSqliteRouterState({Database,file,legacyFile,now=Date.n
       }
     });chain=next.catch(()=>{});return next
   }
-  const read=async()=>{await chain;await checkMarker();return structuredClone(snapshot().state)}
+  const read=async()=>{await chain;await checkMarker();return snapshot().state}
   const rollback=async()=>{
     await chain
     return withLock(async()=>{

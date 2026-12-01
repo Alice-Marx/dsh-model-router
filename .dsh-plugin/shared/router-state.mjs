@@ -149,8 +149,8 @@ function sanitize(value, maxRuns) {
 }
 
 /** Inspect a snapshot without file recovery, writes or bounded-history eviction. */
-export function inspectRouterState(value) {
-  return sanitize(structuredClone(value),Number.MAX_SAFE_INTEGER)
+export function inspectRouterState(value,{owned=false}={}) {
+  return sanitize(owned?value:structuredClone(value),Number.MAX_SAFE_INTEGER)
 }
 
 export const initialRouterState = () => emptyState()

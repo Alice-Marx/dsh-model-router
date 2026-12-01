@@ -29,6 +29,18 @@ const total=state=>spending(state.runs,undefined,state.archivedSpending).today
 const close=(left,right)=>assert.ok(Math.abs(left-right)<1e-10,`${left} vs ${right}`)
 const crash=(paths,step)=>spawnSync(process.execPath,[resolve('scripts/integration-finance-probe.mjs'),'--crash',fileURLToPath(process.env.DSH_TASK_DRIVER),paths.file,paths.legacyFile,step],{encoding:'utf8',windowsHide:true,timeout:20000})
 
+test('finance/native: fresh private snapshots avoid redundant whole-state copies', async t => {
+  const { store } = await fixture(t)
+  const clone = t.mock.method(globalThis, 'structuredClone')
+  const state = await store.read()
+  assert.equal(clone.mock.callCount(), 0)
+  state.runs.length = 0
+  assert.equal((await store.read()).runs.length, 1)
+  await store.update(value => { value.onboarding.completedAt = 42 })
+  assert.equal(clone.mock.calls.filter(({ arguments: [value] }) => Array.isArray(value?.runs)).length, 1)
+  assert.equal((await store.read()).onboarding.completedAt, 42)
+})
+
 test('finance/native: cutover keeps original bytes, normalized receipts and one authority; cached legacy writers refuse',async t=>{
   const {store,legacy,legacyFile,original,expected}=await fixture(t,{seed:state=>{
     const sub={id:'archived-subscription',createdAt:Date.now(),packages:[{id:'sub',provider:'fixture',model:'gpt-test',toolId:'fixture-cli',channel:'official-cli',billing:'subscription',ran:true,usage:null,referenceCostUsd:999,finishedAt:Date.now()}]}
