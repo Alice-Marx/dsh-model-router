@@ -146,6 +146,7 @@ function catalogOf(input) {
     const roots = list(machine.roots ?? [], 256, 'catalog.roots').map(root => {
       if (!ref(root.rootId)) fail('BOT_SETTINGS_CATALOG_INVALID', '宿主根目录 ID 无效。')
       return { rootId: root.rootId, label: String(root.label ?? root.rootId).slice(0, 256), modes: (root.modes ?? []).filter(mode => ['read-only', 'workspace-write'].includes(mode)),
+        ...(machine.location === 'remote' && root.remoteCli === true ? { remoteCli: true } : {}),
         capabilities: (root.capabilities ?? []).filter(id => capabilities.some(capability => capability.id === id)) }
     })
     unique(roots.map(root => root.rootId), 'catalog.roots')
@@ -169,6 +170,10 @@ export function validateBotSettings(input, catalogInput) {
   if (settings.model && !model) denied('此准确模型已不在宿主目录，请刷新后重新选择。', 'model')
   if (model?.fundingModes && !model.fundingModes.includes(settings.funding.mode)) denied('此模型不支持所选资金渠道，请选择宿主列出的渠道。', 'funding.mode')
   for (const tool of settings.officialTools) {
+    if (isRemoteCliSelection(settings, tool)) {
+      if (!remoteCliAvailable(settings, catalog, tool)) denied('所选远程 Codex 需要已授权的根目录和准确的 CLI 模型。', 'officialTools')
+      continue
+    }
     const entry = catalog.tools.find(item => item.toolId === tool.toolId)
     if (!entry?.modes.includes(tool.mode)) denied(`${tool.toolId} 尚未获准使用该执行模式。`, 'officialTools')
     // New catalogs describe the CLI independently from the chat route. An empty
@@ -210,9 +215,24 @@ export function compileBotSettingsGrant(settings, catalog) {
   if (!settings.enabled) return clone(EMPTY_GRANT)
   const selected = new Set([...settings.capabilities, ...settings.machineGrants.flatMap(grant => grant.capabilities)])
   const tools = [...catalog.capabilities.filter(item => selected.has(item.id)).flatMap(item => item.tools),
-    ...settings.officialTools.filter(tool => officialToolAvailable(settings, catalog, tool)).flatMap(tool => (catalog.tools.find(item => item.toolId === tool.toolId)?.grantTools ?? [])
+    ...settings.officialTools.filter(tool => !isRemoteCliSelection(settings, tool) && officialToolAvailable(settings, catalog, tool)).flatMap(tool => (catalog.tools.find(item => item.toolId === tool.toolId)?.grantTools ?? [])
       .filter(name => tool.cliModel !== 'vendor-default' || !name.startsWith('cli/')))]
   return { tools: [...new Set(tools)].sort(), modelRoutes: [{ ...settings.model }] }
+}
+
+function isRemoteCliSelection(settings, tool) {
+  return settings.workspaceRef?.kind === 'remote' && tool.toolId === 'codex' && tool.mode === 'read-only'
+}
+
+export function remoteCliAvailable(settings, catalog, tool) {
+  if (!settings.model || !isRemoteCliSelection(settings, tool)) return false
+  const { machineId, rootId } = settings.workspaceRef
+  const root = catalog.machines.find(machine => machine.machineId === machineId && machine.location === 'remote')
+    ?.roots.find(item => item.rootId === rootId)
+  return root?.remoteCli === true
+    && settings.machineGrants.some(grant => grant.machineId === machineId && grant.rootId === rootId && grant.mode === 'read-only')
+    && catalog.models.find(model => routeRef(model) === routeRef(settings.model))
+      ?.cliModels.some(item => item.toolId === 'codex' && item.model === tool.cliModel) === true
 }
 
 function officialToolAvailable(settings, catalog, tool) {

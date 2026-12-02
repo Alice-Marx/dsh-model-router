@@ -984,6 +984,12 @@ export function ProductPage({ section, productApi, openSession, openPanel, inbox
     try {
       const result = await productApi.dispatch(action, payload)
       if (!current()) return result
+      if (errorResult && result?.ok === false && ['task.cancel', 'task.retry', 'task.reconcile'].includes(action)) {
+        state.request++
+        setSnapshotStale(true)
+        setError('宿主未完成操作，请查看操作区域的提示并刷新记录。')
+        return result
+      }
       await refresh()
       if (current() && result?.warning) setError('宿主已撤销授权，但远程停止尚未确认；请恢复连接并检查 Agent。')
       return result

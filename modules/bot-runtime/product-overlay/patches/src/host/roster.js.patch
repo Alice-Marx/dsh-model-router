@@ -9,7 +9,7 @@
  import { nameProblem } from '../shared/mentions.js'
  
  const BROWSER_GRANT_KINDS = new Set(['post', 'upload', 'download', 'delete', '*'])
-@@ -205,6 +205,12 @@
+@@ -208,6 +208,13 @@
        }
        await rt.save()
        await scopeTools()
@@ -23,7 +23,7 @@
        // The greeting runs on the Bot's own model, once its provider is registered.
        void rt.waitForModel(bot)
          .then(() => rt.applyModel(bot).catch(error => rt.warn('ds-bot: model for %s not applied: %s', cleanName, error)))
-@@ -229,6 +235,14 @@
+@@ -231,6 +238,13 @@
    // again (turns.js), to go out once the user has fixed that.
    const sentKickoffs = new Map()
    function sendKickoff(bot, greeting) {
@@ -37,7 +37,7 @@
      sentKickoffs.set(bot.id, greeting)
      const text = greeting.afterUser ? `${AFTER_USER} ${writeIn(rt.uiLanguage?.())}\n${OWN_RULES}` : greeting.text
      void rt.deliver({ fromId: greeting.from ?? undefined, toId: bot.id, text, role: 'kickoff' })
-@@ -241,6 +255,7 @@
+@@ -243,6 +257,7 @@
    async function releaseKickoff(bot) {
      const greeting = bot.kickoff
      if (greeting === undefined || !bot.model) return false
@@ -45,7 +45,7 @@
      delete bot.kickoff
      releasing.add(bot.id)
      await rt.save().catch((error) => { releasing.delete(bot.id); throw error })
-@@ -420,6 +420,114 @@
+@@ -420,6 +435,114 @@
      return bot
    }
  
@@ -160,7 +160,7 @@
    async function setFlags(id, { pinned, hidden }) {
      const entry = rt.botOf(id) ?? rt.roomOf(id) ?? rt.own(state.agents, id)
      if (entry === undefined) throw new Error('Unknown conversation')
-@@ -694,7 +802,7 @@
+@@ -694,7 +817,7 @@
      const archived = rt.archiveBotMemory(id)
      const current = rt.chatOf(id)
      // Questions and exchange turns are kept per Session, so every part of the chat is cleared.
@@ -169,7 +169,7 @@
      // `archiving` stands until the archive's path is known: the memory may already be
      // there, and no region of its own closes it yet.
      const closedArchive = bot.private === true ? {
-@@ -769,7 +877,8 @@
+@@ -769,7 +892,8 @@
    }
  
    Object.assign(rt, {

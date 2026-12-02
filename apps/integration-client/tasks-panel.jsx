@@ -12,17 +12,17 @@ const stopKnown = row => !row.result?.remote || row.result.remote.stopConfirmed 
 
 function TaskActions({ row, actions, dispatch, busy }) {
   const pending = useRef(false)
-  const [failure, setFailure] = useState('')
+  const [failure, setFailure] = useState(null)
   const run = async action => {
     if (busy || pending.current || !dispatch || !actions.includes(action)) return
     pending.current = true
-    setFailure('')
+    setFailure(null)
     const label = { 'task.cancel': '停止任务', 'task.retry': '重试任务', 'task.reconcile': '核对原收据' }[action]
     try {
       const result = await dispatch(action, { botId: row.botId, taskId: taskIdOf(row), ...(action === 'task.cancel' ? {} : { requestKey: crypto.randomUUID() }) }, { errorResult: true })
-      if (result?.ok === false) setFailure(`${label}失败，请刷新任务状态后再操作。`)
+      if (result?.ok === false) setFailure({ row, label })
     } catch {
-      setFailure(`${label}失败，请刷新任务状态后再操作。`)
+      setFailure({ row, label })
     }
     finally { pending.current = false }
   }
@@ -30,7 +30,7 @@ function TaskActions({ row, actions, dispatch, busy }) {
     {actions.includes('task.cancel') && !['cancelled', 'succeeded', 'failed', 'skipped'].includes(row.state) && <button disabled={busy} onClick={() => { void run('task.cancel') }}>停止</button>}
     {actions.includes('task.retry') && ['failed', 'cancelled', 'waiting-budget'].includes(row.state) && <button disabled={busy || !stopKnown(row)} onClick={() => { if (stopKnown(row)) void run('task.retry') }}>重试</button>}
     {actions.includes('task.reconcile') && row.state === 'needs-reconciliation' && <button disabled={busy} onClick={() => { void run('task.reconcile') }}>核对原收据</button>}
-    {failure && <p role="alert" className="bp-blocked">{failure}</p>}
+    {failure?.row === row && <p role="alert" className="bp-blocked">{failure.label}失败，请刷新任务状态后再操作。</p>}
   </>
 }
 

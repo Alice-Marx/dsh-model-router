@@ -9,6 +9,7 @@
    return h(Fragment, null,
      h(TitleToggle, { hidden: mode === 'hidden', onToggle }),
 @@ -994,6 +995,14 @@
+   useEffect(() => {
      if (!roster.ready || !roster.mainBotId) return undefined
      const [id, blank] = mainView.split('|')
 +    // A thread is an intentional destination, including an empty or archived

@@ -39,7 +39,7 @@ import { openSecurePairingHost } from './secure-pairing-host.mjs'
 import { createDesktopProxy } from './desktop-proxy.mjs'
 import { createDesktopHttpCarrier } from './desktop-http-carrier.mjs'
 import { guardMachineSecrets } from './machine-secrets.mjs'
-import { checkMainRouteFunding, openBotSettings } from './bot-settings.mjs'
+import { checkMainRouteFunding, openBotSettings, remoteCliAvailable } from './bot-settings.mjs'
 import { fundingForMainRoute } from './main-model-routes.mjs'
 import { parseModelProfilesJson } from '../../../.dsh-plugin/shared/model-profiles.mjs'
 import { classifyTask } from '../../../.dsh-plugin/shared/router.mjs'
@@ -127,6 +127,7 @@ const TASK_CAPABILITY = Object.freeze({ id: 'managed-tasks', label: '托管任�
   tools: Object.freeze([...TASK_TOOLS, 'execution/mr-api', 'execution/mr-retry', 'execution/mr-observe',
     'execution/bot-turn', 'execution/bot-turn-retry', 'execution/bot-turn-observe']) })
 const CLI_GRANT_TOOLS = Object.freeze(['cli/codex', 'cli/cancel', 'cli/read', 'cli/retry'])
+const REMOTE_CLI_TOOLS = Object.freeze(['cli_probe_v1', 'cli_task_v1', 'operation_status', 'operation_cancel'])
 const MR_BACKEND = Object.freeze({ id: 'mr-api', version: 'mr-read-product-v1',
   capability: 'execution/mr-api', retryCapability: 'execution/mr-retry', reconcileCapability: 'execution/mr-observe' })
 const CLI_BACKEND = Object.freeze({ id: 'codex-read', version: 'cli-read-product-v1',
@@ -283,16 +284,18 @@ function createRemoteCliTaskBackend({machines,directory,store,authority,profiles
  const resolve=botId=>{
   const binding=bindingFor(botId),settings=binding?.status==='available'?binding.settings:null,funding=settings?.funding??null
   const tool=settings?.officialTools?.find(item=>item.toolId==='codex'&&item.mode==='read-only'&&item.cliModel!==DEFAULT_CLI_MODEL)
-  if(!settings?.model?.provider||!settings.model.model||!tool||!funding?.scopeId)return null
+  if(!settings?.model?.provider||!settings.model.model||!tool||!funding?.scopeId||!remoteCliAvailable(settings,binding.catalog,tool))return null
   if(funding.mode==='api'&&(!funding.pricing||!funding.request))return null
   if(funding.mode==='subscription'&&!(funding.subscription?.dailyCalls>=1))return null
   const model={provider:settings.model.provider,model:settings.model.model},billing=funding.mode,pricing=billing==='api'?funding.pricing:null
   const estimatedCostUsd=billing==='api'?(funding.request.maxInputTokens*pricing.input+funding.request.maxOutputTokens*pricing.output)/1e6:null
   const dailyLimitUsd=funding.dailyBudgetUsd??0,monthlyLimitUsd=funding.monthlyBudgetUsd??0,subscriptionMaxCalls=billing==='subscription'?funding.subscription.dailyCalls:null
-  const key=taskHash({botId,model,cliModel:tool.cliModel,billing,pricing,dailyLimitUsd,monthlyLimitUsd,subscriptionMaxCalls})
+  const allowedProfiles=profiles.filter(profile=>profile.machineId===settings.workspaceRef.machineId&&profile.rootId===settings.workspaceRef.rootId)
+  if(allowedProfiles.length!==1)return null
+  const key=taskHash({botId,profile:allowedProfiles[0],model,cliModel:tool.cliModel,billing,pricing,dailyLimitUsd,monthlyLimitUsd,subscriptionMaxCalls})
   if(inners.has(key))return inners.get(key)
   if(inners.size>=TASK_BACKEND_LIMIT)return null
-  const inner=createRemoteCliReadBackend({machines,directory,store,authority,profiles,model,requestedModel:tool.cliModel,billing,pricing,estimatedCostUsd,dailyLimitUsd,monthlyLimitUsd,subscriptionMaxCalls,deadlineMs:CLI_DEADLINE_MS})
+  const inner=createRemoteCliReadBackend({machines,directory,store,authority,profiles:allowedProfiles,model,requestedModel:tool.cliModel,billing,pricing,estimatedCostUsd,dailyLimitUsd,monthlyLimitUsd,subscriptionMaxCalls,deadlineMs:CLI_DEADLINE_MS})
   inners.set(key,inner);return inner
  }
  const forSubject=subject=>resolve(authority.describe(subject).botId)
@@ -647,7 +650,7 @@ export function startBotProduct(ctx, options = {}) {
       if(tool==='artifact_stat'||tool==='artifact_read'){grant.tools.push(`remote/${tool}`);continue}
       if(['cli_probe_v1','cli_task_v1'].includes(tool)){
         const profile=cliConfig?.remote.find(item=>item.machineId===scope.machineId&&scope.roots.includes(item.rootId))
-        if(cliOfficial&&profile&&['cli_probe_v1','cli_task_v1','operation_status','operation_cancel'].every(name=>scope.tools.includes(name)))grant.tools.push(`remote/${tool}`,...(tool==='cli_probe_v1'?['tool/remote_computer_cli_probe']:[]))
+        if(cliOfficial&&profile&&REMOTE_CLI_TOOLS.every(name=>scope.tools.includes(name)))grant.tools.push(`remote/${tool}`,...(tool==='cli_probe_v1'?['tool/remote_computer_cli_probe']:[]))
         continue
       }
       if(tool.startsWith('browser_')){if(scope.mode==='workspace-write')grant.tools.push(`remote/${tool}`,'tool/remote_computer_browser');continue}
@@ -688,7 +691,7 @@ export function startBotProduct(ctx, options = {}) {
   // Trusted catalog for Bot binding validation: exact route models, the local
   // machine entry (an enabled binding requires a workspaceRef) and enabled
   // funding scopes. Tools and capability catalogs arrive with their facades.
-  const settingsCatalog = () => {
+  const settingsCatalog = botId => {
     const models = [...routes].map(key => { const slash = key.indexOf('/'); return { provider: key.slice(0, slash), model: key.slice(slash + 1), label: key, cliModels: [] } })
     for (const model of models) {
       const independent = aiProviders?.metadata(model.provider)
@@ -715,7 +718,10 @@ export function startBotProduct(ctx, options = {}) {
     }
     for(const machine of machines?.readModel().items??[]){
       if(machine.status==='revoked')continue
-      const roots=machine.roots.map(rootId=>({rootId,label:rootId,modes:['read-only','workspace-write'],capabilities:[...machine.tools]}))
+      const binding=machine.bindings.find(item=>item.botId===botId&&!item.revoked)
+      const roots=machine.roots.map(rootId=>({rootId,label:rootId,modes:['read-only','workspace-write'],capabilities:[...machine.tools],
+        remoteCli: binding?.mode==='read-only'&&binding.roots.includes(rootId)&&REMOTE_CLI_TOOLS.every(tool=>binding.tools.includes(tool))
+          && cliConfig?.remote.filter(profile=>profile.machineId===machine.id&&profile.rootId===rootId).length===1}))
       remoteMachines.set(machine.id,{machineId:machine.id,label:machine.name,location:'remote',status:machine.status,roots})
     }
     let hostProfiles = []
@@ -1115,7 +1121,7 @@ export function startBotProduct(ctx, options = {}) {
         turnBackends = createBotTurnBackends({ ctx, runtime: () => product?.rt, directory, authority, Database, storeFile: storageFile,
           bindingFor: botId => botSettings.get(botId, { publishChange: false }), machines: () => machines,
           readPlan: report => taskService.getPlan(directory.forBot(report.originBotId), { planId: report.planId }), now })
-        if(cliConfig?.remote.length)remoteCliBackend=createRemoteCliReadBackend({machines:()=>machines,directory,store:funding.store,authority,profiles:cliConfig.remote,bindingFor:botId=>botSettings.get(botId,{publishChange:false})})
+        if(cliConfig?.remote.length)remoteCliBackend=createRemoteCliTaskBackend({machines:()=>machines,directory,store:funding.store,authority,profiles:cliConfig.remote,bindingFor:botId=>botSettings.get(botId,{publishChange:false})})
         const remoteBackends=[remoteWrite,remoteCommand,...(remoteCliBackend?[remoteCliBackend]:[])]
         taskBackends=Object.freeze({backends:Object.freeze([...modelBackends.backends,...remoteBackends]),catalog:()=>[...modelBackends.catalog(),...remoteBackends.map(backend=>({id:backend.id,version:backend.version,effect:backend.effect,location:'remote',capability:backend.capability,label:backend.id==='remote-codex-read'?'已授权远程官方 CLI 只读任务':backend.id==='remote-write'?'已授权远程文件写入任务':'已授权容器命令任务（仅别名argv）'}))]})
         taskService = createTaskService({ journal, authority, directory, backends: [...turnBackends.backends, ...taskBackends.backends],

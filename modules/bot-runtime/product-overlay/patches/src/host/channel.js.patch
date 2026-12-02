@@ -20,7 +20,7 @@
      })),
      // `sessionId` is the group's own Session's current part, `ownParts` its earlier
      // ones; `parts` the members' hidden group Sessions and their earlier segments,
-@@ -435,6 +443,7 @@
+@@ -435,6 +444,7 @@
            await rt.load()
            const past = rt.pastOwners.get(body.sessionId)
            const sessionId = rt.botOf(body.sessionId) ? rt.chatOf(body.sessionId) : past && past.roomId === undefined ? rt.chatOf(past.botId) : body.sessionId
@@ -28,7 +28,7 @@
            const question = rt.own(state.questions, sessionId)
            if (question === undefined || question.id !== body.questionId) return fail('This question is no longer open', 'bot/stale')
            const reply = questionReply(question, body.answer)
-@@ -458,6 +467,7 @@
+@@ -458,6 +468,7 @@
            await rt.load()
            const past = rt.pastOwners.get(body.sessionId)
            const sessionId = rt.botOf(body.sessionId) ? rt.chatOf(body.sessionId) : past && past.roomId === undefined ? rt.chatOf(past.botId) : body.sessionId
@@ -36,7 +36,7 @@
            const pending = rt.own(state.views, sessionId)
            if (pending === undefined || pending.id !== body.viewId) return fail('This view is no longer open', 'bot/stale')
            const checked = validateViewAnswer(pending.view, body.action, body.values)
-@@ -485,6 +495,8 @@
+@@ -485,6 +496,8 @@
            // A Bot id, a group chat's id, or an earlier part of either means the
            // current part.
            const past = rt.pastOwners.get(body.sessionId)

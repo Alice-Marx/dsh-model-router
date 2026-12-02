@@ -18,11 +18,10 @@
    let pending
    const run = (promise) => { pending = promise; return promise }
    const tree = module.exports.FeedbackPage({ actions, run, Section: 'section', Row: 'row' })
-@@ -82,3 +82,26 @@
-   assert.ok(notes.includes('The browser blocked the new window.'))
+@@ -83,3 +83,26 @@
    assert.ok(notes.some(note => note.startsWith(`${ISSUES}?template=bug.yml`)))
  })
-+
+ 
 +test('integrated feedback opens the product issue with versions but leaves the log in the local preview', async () => {
 +  const reserved = { location: { href: '' } }
 +  const { report } = page({ open: () => reserved }, async () => ({
@@ -45,3 +44,4 @@
 +  await assert.rejects(report(), /report unavailable/)
 +  assert.equal(closed, true)
 +})
++

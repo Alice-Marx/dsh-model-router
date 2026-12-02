@@ -276,7 +276,6 @@ export function openRemoteMachines({ Database, file, resolveSecret, botExists, m
         if(!profile||profile.profileRevision!==input.profileRevision||profile.entry.sha256!==input.entry?.sha256||profile.entry.version!==input.entry?.version
           ||typeof input.workspaceRelativePath!=='string'||input.workspaceRelativePath.length>2048
           ||!['cli_probe_v1','cli_task_v1','operation_status','operation_cancel'].every(t=>grant.scope.tools.includes(t)))fail('MACHINE_BOT_DENIED')
-        authority.assertTool(subject,'cli/codex')
         if(!input.model||typeof input.model.provider!=='string'||typeof input.model.model!=='string')fail('CLI_MODEL_BINDING_REQUIRED')
         authority.assertModel(subject,input.model.provider,input.model.model)
       }else if(!observe&&(grant.scope.mode!=='workspace-write'||![mutating,'operation_cancel'].every(t=>grant.scope.tools.includes(t))))fail('MACHINE_BOT_DENIED')

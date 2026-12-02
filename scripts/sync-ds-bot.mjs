@@ -422,7 +422,6 @@ async function verifyAgainstSource(pinned) {
   assert.equal(current.commit, pinned.commit, `DS Bot source is stale: SOURCE.json records ${current.commit}, the source is at ${pinned.commit}`)
   assert.equal(current.runtime?.version, pinned.version, `DS Bot runtime version differs: ${current.runtime?.version} against ${pinned.version}`)
   assert.deepEqual(current, expected, 'The vendored DS Bot source or SOURCE.json is stale')
-  await verifyOverlayTargets(overlay, pinned.runtime)
   const drifted = []
   for (const entry of overlay.entries) {
     if (entry.kind !== 'patched') continue
@@ -438,7 +437,11 @@ async function verifyAgainstSource(pinned) {
     const bytes = await readFile(join(pinned.root, file.sourcePath))
     if (digest(bytes) !== file.sha256) stale.push(file.sourcePath)
   }
+  // A deliberately older overlay base can offset when applied to a newer
+  // upstream. Different content claiming the same recorded commit is drift.
+  for (const entry of drifted) if (entry.base === entry.source) stale.push(`${RUNTIME_NAME}/${entry.path}`)
   assert.deepEqual(stale, [], `DS Bot source is stale: ${stale.join(', ')}`)
+  await verifyOverlayTargets(overlay, pinned.runtime)
   const rebuilt = esbuildAvailable()
     ? { client: digest(Buffer.from(await bundleVendorClient())) === expected.files.find(file => file.path.endsWith('/client.js')).sha256 ? 'passed' : 'failed' }
     : { client: 'skipped (esbuild unavailable)' }

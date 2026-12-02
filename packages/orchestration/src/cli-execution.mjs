@@ -26,7 +26,10 @@ export function createCliExecution({store,authority,directory,entry,runtimeRoot,
   if(billing==='subscription'&&(!Number.isSafeInteger(subscriptionMaxCalls)||subscriptionMaxCalls<1))fail('CLI_SUBSCRIPTION_QUOTA_REQUIRED')
   if(!['local','remote'].includes(location)||location==='remote'&&(!referenceExtra||typeof remoteProbe!=='function'||typeof snapshotValid!=='function'))fail('CLI_TARGET_MISMATCH')
   const active=new Map(),finished=new Map();let closed=false
-  const assert=(subject,capability='cli/codex')=>{authority.assertTool(subject,capability);authority.assertModel(subject,model.provider,model.model);return authority.describe(subject).botId}
+  const capabilities=location==='remote'
+    ? {execute:'remote/cli_task_v1',observe:'remote/operation_status',cancel:'remote/operation_cancel'}
+    : {execute:'cli/codex',observe:'cli/read',cancel:'cli/cancel'}
+  const assert=(subject,capability=capabilities.execute)=>{authority.assertTool(subject,capability);authority.assertModel(subject,model.provider,model.model);return authority.describe(subject).botId}
   const refFor=({binding,operationId,targetHash})=>({kind:'cli-run',runId:`cli-${taskRef(operationId)}`,...(referenceExtra?{remote:structuredClone(referenceExtra)}:{}),marker:{schemaVersion:1,taskId:binding.taskId,attemptId:binding.attemptId,operationId,targetHash}})
   const proofFor=(source,reference,evidence)=>({schemaVersion:1,source,...reference.marker,referenceHash:taskHash(reference),evidenceHash:taskHash(evidence)})
   const verifiedStop=(run,receipt,reference)=>{
@@ -34,9 +37,9 @@ export function createCliExecution({store,authority,directory,entry,runtimeRoot,
     return Boolean(receipt&&receipt.state==='settled'&&terminal.has(receipt.outcome)&&receipt.runId===run.id&&receipt.taskId===marker.taskId&&receipt.attemptId===marker.attemptId&&receipt.operationId===marker.operationId&&receipt.requestHash===run.cliExecution.requestHash&&run.cliExecution.stopConfirmed===true&&[stopSource,'remote-dispatch-not-sent'].includes(source)&&proof?.schemaVersion===1&&proof.source===source&&proof.taskId===marker.taskId&&proof.attemptId===marker.attemptId&&proof.operationId===marker.operationId&&proof.targetHash===marker.targetHash&&proof.referenceHash===taskHash(reference)&&proof.evidenceHash===taskHash(receipt)&&taskHash(run.managedExecution)===taskHash(marker))
   }
   const ownerRun=async(subject,runId)=>{
-    authority.assertTool(subject,'cli/read')
+    authority.assertTool(subject,capabilities.observe)
     const botId=authority.describe(subject).botId,run=(await store.read()).runs.find(row=>row.id===taskRef(runId))??store.fundingExecution(runId)
-    if(!run||run.cliExecution?.botId!==botId)fail('CLI_EXECUTION_NOT_FOUND')
+    if(!run||run.cliExecution?.botId!==botId||Boolean(run.cliExecution.remote)!==(location==='remote'))fail('CLI_EXECUTION_NOT_FOUND')
     return {botId,run}
   }
   const facade={
@@ -141,7 +144,7 @@ export function createCliExecution({store,authority,directory,entry,runtimeRoot,
       return {executionId:id,replayed:false}
     },
     async observe(subject,executionId){const {run}=await ownerRun(subject,executionId);return {executionId:run.id,status:run.status,source:'cli',configuredModel:run.cliExecution.requestedModel,actualResponseModelVerified:false,stopConfirmed:run.cliExecution.stopConfirmed??false,receipt:await store.modelCall(run.cliExecution.botId,run.cliExecution.receiptId)}},
-    async cancel(subject,executionId){const botId=assert(subject,'cli/cancel'),record=active.get(executionId);if(!record||record.botId!==botId)fail('CLI_EXECUTION_NOT_FOUND');record.controller.abort(new Error('CLI_TASK_CANCELLED'));await record.promise;return facade.observe(subject,executionId)},
+    async cancel(subject,executionId){const botId=assert(subject,capabilities.cancel),record=active.get(executionId);if(!record||record.botId!==botId)fail('CLI_EXECUTION_NOT_FOUND');record.controller.abort(new Error('CLI_TASK_CANCELLED'));await record.promise;return facade.observe(subject,executionId)},
     async collect(subject,executionId){const {run}=await ownerRun(subject,executionId),record=active.get(executionId);if(record)return record.promise;if(finished.has(executionId))return finished.get(executionId).result;const receipt=await store.modelCall(run.cliExecution.botId,run.cliExecution.receiptId),reference={kind:'cli-run',runId:run.id,...(run.cliExecution.remote?{remote:run.cliExecution.remote}:{}),marker:run.managedExecution},proven=verifiedStop(run,receipt,reference);const storedPackage=Array.isArray(run.packages)&&run.packages[0]?run.packages[0]:null;return {outcome:proven?receipt.outcome:'unknown',legacyRunId:run.id,...(storedPackage?{packages:[storedPackage]}:{}),summary:{code:'CLI_STORED_RESULT',stopConfirmed:proven,...(proven?{stopEvidence:run.cliExecution.stopEvidence,stopProof:run.cliExecution.stopProof}:{})}}},
     async reconcile(subject,{task,reference,signal}){
       let {run}=await ownerRun(subject,reference?.runId)

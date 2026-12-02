@@ -23,7 +23,7 @@ const REMOTE_WAIT_MS = 15_000
 // the next operation reads the original submission key.
 async function waitForRemote(operation, controllers) {
   const controller = new AbortController()
-  controllers.add(controller)
+  controllers?.add(controller)
   let timer
   try {
     return await new Promise((resolve, reject) => {
@@ -34,7 +34,7 @@ async function waitForRemote(operation, controllers) {
   } finally {
     clearTimeout(timer)
     controller.signal.onabort = null
-    controllers.delete(controller)
+    controllers?.delete(controller)
   }
 }
 // The browser retains only this opaque ID. Task text, configuration, and
@@ -352,7 +352,9 @@ export function RunLauncher({ task, mode, directRoute, budgetUsd, defaultPreset,
     setPhase({ kind: 'running', value: shown, request: snapshot, signature })
     try {
       const payload = { ...snapshot, requestKey, confirmedReasons: (shown.reasons ?? []).map(item => item.code) }
-      const value = unwrapRemote(await waitForRemote(() => startRun(payload), pendingRemotes.current), '执行失败。')
+      // The acknowledged submission belongs to the workbench, even if this
+      // particular panel closes before the Host returns its job ID.
+      const value = unwrapRemote(await waitForRemote(() => startRun(payload)), '执行失败。')
       if (typeof value?.status !== 'string') throw new Error('未收到启动结果。')
       settleLaunch(identity, requestKey, value)
       if (!mounted.current) return
