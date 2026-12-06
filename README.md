@@ -416,3 +416,14 @@ Base quality floors are **0.75 / 0.78 / 0.82** for simple/balanced/complex tasks
 “Exact” applies only to the retained candidate space and proxy objective. Candidate caps and beam pruning prevent a guarantee of global optimality over all configured models; use the preview to inspect the selected route and any relaxed quality floor.
 
 Routing profiles support matching resource evidence, fallback rules, reasoning-effort handling, and optional JSON validation with escalation. Escalation defaults to off and permits at most one additional ordinary API request after billing and budget checks.
+
+## ⭐ 支持项目
+
+如果这个项目帮你少折腾了一点时间，欢迎点个 Star 支持一下，也欢迎提交 Issue 和 PR，让脚本变得更好用！
+
+<a href="https://www.star-history.com/?repos=Alice-Marx%2Fdsh-model-router&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Alice-Marx%2Fdsh-model-router&amp;type=date&amp;theme=dark">
+    <img src="https://api.star-history.com/chart?repos=Alice-Marx%2Fdsh-model-router&amp;type=date&amp;theme=light" alt="Star History Chart">
+  </picture>
+</a>

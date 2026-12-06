@@ -416,3 +416,14 @@ $`L`$ 为延迟效用：$`t`$ 是匹配历史的 P90 耗时，单位为毫秒；
 “精确”仅适用于保留下来的候选空间与代理目标。候选上限和 beam 裁剪意味着不保证在所有已配置模型中全局最优；请在预览中核对所选路线与是否放宽了质量下限。
 
 路线档案支持匹配的资源证据、回退条件、推理档位与可选 JSON 验收升级。验收升级默认关闭，启用后仍需通过计费与预算检查，最多增加一次普通 API 调用。
+
+## ⭐ 支持项目
+
+如果这个项目帮你少折腾了一点时间，欢迎点个 Star 支持一下，也欢迎提交 Issue 和 PR，让脚本变得更好用！
+
+<a href="https://www.star-history.com/?repos=Alice-Marx%2Fdsh-model-router&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=Alice-Marx%2Fdsh-model-router&amp;type=date&amp;theme=dark">
+    <img src="https://api.star-history.com/chart?repos=Alice-Marx%2Fdsh-model-router&amp;type=date&amp;theme=light" alt="Star History Chart">
+  </picture>
+</a>
