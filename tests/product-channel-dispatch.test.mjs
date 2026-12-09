@@ -3,6 +3,18 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createProductReadModel } from '../modules/bot-runtime/read-model.mjs'
 
+test('the workspace snapshot projects greeting setup as a host-verified flag only', async () => {
+  const blocked = { id: 'blocked', name: 'Pending', kickoff: { text: 'private kickoff' } }
+  const ready = { id: 'ready', name: 'Ready', kickoff: { text: 'ready kickoff' } }
+  const noGreeting = { id: 'other', name: 'No greeting' }
+  const runtime = { state: { bots: { blocked, ready, noGreeting } }, load() {}, readOnly() {}, chatOf: id => id,
+    kickoffReady: bot => bot === ready }
+  const model = createProductReadModel({ runtime, lifecycle: { status: () => ({ healthy: true }) } })
+  const view = await model.snapshot()
+  assert.deepEqual(view.bots.filter(bot => bot.setupPending).map(bot => bot.id), ['blocked'])
+  assert.equal(view.bots.some(bot => Object.hasOwn(bot, 'kickoff')), false)
+})
+
 test('every declared product action reaches its registered handler through the real dispatcher', async () => {
   const contract = JSON.parse(await readFile(new URL('../contracts/product-action/v4/actions.json', import.meta.url), 'utf8'))
   const names = Object.keys(contract.actions)

@@ -7,10 +7,11 @@
  * handful of routines, each of them already bounded.
  */
 
-import { readFileSync, renameSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { normalizeRoutine, MAX_ROUTINE_STEPS } from './bot-routine.mjs'
+import { writeAtomicJson } from './atomic-file-replace.mjs'
 
 export const BOT_ROUTINE_SCHEMA = 1
 export const MAX_ROUTINES_PER_BOT = 50
@@ -28,22 +29,18 @@ export function createBotRoutineStore({ dir, now = Date.now, file = null } = {})
   const executionsFile = join(dir, 'routine-executions.json')
 
   const read = () => {
+    let parsed
     try {
-      const parsed = JSON.parse(readFileSync(path, 'utf8'))
-      if (!parsed || parsed.schemaVersion !== BOT_ROUTINE_SCHEMA || typeof parsed.bots !== 'object' || parsed.bots === null || Array.isArray(parsed.bots)) return empty()
-      return parsed
-    } catch {
-      // A missing or unreadable file is an empty store, never a crash: routines are convenience.
-      return empty()
+      parsed = JSON.parse(readFileSync(path, 'utf8'))
+    } catch (error) {
+      if (error?.code === 'ENOENT') return empty()
+      fail('ROUTINE_STORE_CORRUPT', '例行任务目录无法读取，已保留原始文件。')
     }
-  }
-
-  const write = state => {
-    const target = path
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`
-    try { mkdirSync(dirname(target), { recursive: true }) } catch { /* already there */ }
-    writeFileSync(temp, JSON.stringify(state))
-    renameSync(temp, target)
+    if (!parsed || parsed.schemaVersion !== BOT_ROUTINE_SCHEMA || !parsed.bots || typeof parsed.bots !== 'object'
+      || Array.isArray(parsed.bots) || !Object.values(parsed.bots).every(Array.isArray)) {
+      fail('ROUTINE_STORE_CORRUPT', '例行任务目录格式无法识别，已保留原始文件。')
+    }
+    return parsed
   }
 
   const botKey = botId => {
@@ -54,9 +51,12 @@ export function createBotRoutineStore({ dir, now = Date.now, file = null } = {})
   // Execution uncertainty is authority, unlike an optional routine draft. Never repair this
   // journal as empty: doing so could repeat inputs which the remote computer already applied.
   const readRuns = () => {
-    if (!existsSync(executionsFile)) return { schemaVersion: 1, bots: {} }
     let state
-    try { state = JSON.parse(readFileSync(executionsFile, 'utf8')) } catch { fail('ROUTINE_RUN_STORE_CORRUPT') }
+    try { state = JSON.parse(readFileSync(executionsFile, 'utf8')) }
+    catch (error) {
+      if (error?.code === 'ENOENT') return empty()
+      fail('ROUTINE_RUN_STORE_CORRUPT')
+    }
     if (!state || state.schemaVersion !== 1 || !state.bots || Array.isArray(state.bots) || typeof state.bots !== 'object') fail('ROUTINE_RUN_STORE_CORRUPT')
     for (const [botId, rows] of Object.entries(state.bots)) {
       if (!BOT_ID.test(botId) || !Array.isArray(rows) || rows.some(row => !row || !BOT_ID.test(row.runId ?? '') || !Array.isArray(row.evidence)
@@ -64,11 +64,7 @@ export function createBotRoutineStore({ dir, now = Date.now, file = null } = {})
     }
     return state
   }
-  const writeRuns = state => {
-    mkdirSync(dirname(executionsFile), { recursive: true })
-    const temp = `${executionsFile}.${randomUUID()}.tmp`
-    writeFileSync(temp, JSON.stringify(state)); renameSync(temp, executionsFile)
-  }
+  const writeRuns = state => writeAtomicJson(executionsFile, state)
   const changeRun = (botId, runId, change) => {
     const state = readRuns(), key = botKey(botId), rows = Object.hasOwn(state.bots, key) ? state.bots[key] : [], row = rows.find(value => value.runId === runId)
     if (!row) fail('ROUTINE_RUN_NOT_FOUND')
@@ -97,7 +93,7 @@ export function createBotRoutineStore({ dir, now = Date.now, file = null } = {})
       if (rows.length >= MAX_ROUTINES_PER_BOT) fail('ROUTINE_LIMIT', `每个 Bot 最多保存 ${MAX_ROUTINES_PER_BOT} 个 routine。`)
       const record = { ...value, id: `routine-${randomUUID()}`, createdAt: now() }
       state.bots[key] = [...rows, record]
-      write(state)
+      writeAtomicJson(path, state)
       return copy(record)
     },
 
@@ -116,7 +112,7 @@ export function createBotRoutineStore({ dir, now = Date.now, file = null } = {})
       const next = rows.filter(row => row.id !== id)
       if (next.length === rows.length) fail('ROUTINE_NOT_FOUND', `没有这个 routine：${String(id)}`)
       state.bots[key] = next
-      write(state)
+      writeAtomicJson(path, state)
       return { removed: true }
     },
 

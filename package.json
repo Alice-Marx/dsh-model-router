@@ -322,6 +322,7 @@
     "packages/orchestration/src/bot-library.mjs",
     ".dsh-plugin/shared/library-tools.mjs",
     "packages/orchestration/src/bot-routine.mjs",
+    "packages/orchestration/src/atomic-file-replace.mjs",
     "packages/orchestration/src/bot-routine-store.mjs",
     "packages/orchestration/src/bot-handoff.mjs",
     "packages/orchestration/src/bot-roles.mjs",

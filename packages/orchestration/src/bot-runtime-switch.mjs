@@ -10,8 +10,8 @@
  * caller supplies `isBusy`, so this module never guesses about a live turn.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { writeAtomicJson } from './atomic-file-replace.mjs'
 
 export const RUNTIME_MODES = Object.freeze(['integration', 'independent'])
 export const SWITCH_SCHEMA = 1
@@ -32,14 +32,6 @@ export function openRuntimeSwitch({ file, now = Date.now } = {}) {
       throw error
     }
   }
-  const write = value => {
-    mkdirSync(dirname(file), { recursive: true })
-    const temp = `${file}.${process.pid}.tmp`
-    writeFileSync(temp, JSON.stringify(value))
-    renameSync(temp, file)
-    return value
-  }
-
   return Object.freeze({
     /** The mode a Bot is served in; unswitched Bots stay on the integration path. */
     modeOf(botId) {
@@ -78,7 +70,7 @@ export function openRuntimeSwitch({ file, now = Date.now } = {}) {
       }
       // A snapshot makes a move auditable afterwards: counts only, never message bodies.
       state.bots[botId] = { mode, changedAt: now(), ...(snapshot ? { snapshot } : {}) }
-      write(state)
+      writeAtomicJson(file, state)
       return { botId, mode, previous: current, changed: true }
     },
     /** Forget a Bot's entry, returning it to the default integration path. */
@@ -87,7 +79,7 @@ export function openRuntimeSwitch({ file, now = Date.now } = {}) {
       const state = read()
       if (!state.bots[botId]) return { botId, changed: false }
       delete state.bots[botId]
-      write(state)
+      writeAtomicJson(file, state)
       return { botId, changed: true }
     },
   })

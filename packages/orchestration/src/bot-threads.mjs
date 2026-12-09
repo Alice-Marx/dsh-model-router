@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { dirname } from 'node:path'
+import { writeAtomicJson } from './atomic-file-replace.mjs'
 
 // Per-Bot conversation threads: several independent contexts under one committed
 // Bot, each with its own Host Session identity.
@@ -217,30 +217,11 @@ export function createBotThreads({
   // Session share one outcome, so a double click can never make two Sessions.
   const flights = new Map()
 
-  // An atomic replace: the bytes are written beside the file and moved over it,
-  // so a reader never sees a half-written catalog. On Windows the move can meet
-  // a momentary sharing violation (an indexer or a scanner touching the file it
-  // is replacing); the content is already complete at that point, so a short
-  // bounded retry finishes the same write instead of failing a thread write the
-  // Host had already confirmed. This is a retry of one local commit — never a
-  // replay of anything the Host did.
-  const replace = (from, to) => {
-    for (let attempt = 0; ; attempt += 1) {
-      try { renameSync(from, to); return } catch (error) {
-        if (attempt >= 4 || (error?.code !== 'EPERM' && error?.code !== 'EBUSY')) throw error
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2 * (attempt + 1))
-      }
-    }
-  }
-
   const save = () => {
     assertCatalog()
     try {
       state.revision += 1
-      mkdirSync(dirname(file), { recursive: true })
-      const temp = `${file}.${process.pid}.tmp`
-      writeFileSync(temp, JSON.stringify(state))
-      replace(temp, file)
+      writeAtomicJson(file, state)
       durableState = structuredClone(state)
     } catch (error) {
       restore(durableState)

@@ -21,7 +21,7 @@ import { BotConversationLink } from './independent-chat-entry.jsx'
 import { openIndependentChat } from './independent-chat-navigation.mjs'
 import { requestWorkbenchView, workbenchDraft } from '../../.dsh-plugin/client/workbench-state.mjs'
 import { routingSubmissions, submissionCode } from './routing-submissions.mjs'
-import { WORKSPACE_SECTIONS, workspaceNavigation } from './workspace-navigation.mjs'
+import { isWorkspaceSearchKey, WORKSPACE_SECTIONS, workspaceNavigation } from './workspace-navigation.mjs'
 import { AiProvidersPage } from './ai-providers.jsx'
 import { BotSettingsDialog } from './bot-settings-dialog.jsx'
 import { TeamDirectory, WorkspaceCommandPalette, WorkspaceHome, WorkspaceToolbar } from './workspace-ui.jsx'
@@ -915,13 +915,11 @@ export function ProductPage({ section, productApi, openSession, openPanel, inbox
     openPanel?.(PRODUCT_PANELS[destination.section])
   }, [navigation, openPanel])
   useEffect(() => { setSearchOpen(false); setSettingsBot(null) }, [productApi])
-  useEffect(() => { if (focus?.search) setSearchOpen(true) }, [focus?.version, focus?.search])
+  useEffect(() => { if (navigation.claimSearch(focus?.version)) setSearchOpen(true) }, [navigation, focus?.version])
   useEffect(() => {
     const onKey = event => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
-      if (typeof pageRef.current?.checkVisibility === 'function' && !pageRef.current.checkVisibility()) return
-      if (event.target instanceof Element && event.target.closest('.xterm, .bp-stream-canvas[data-control=true]')) return
-      if (document.querySelector('[aria-modal="true"]') && !document.querySelector('.bp-palette')) return
+      const page = pageRef.current
+      if (!page?.isConnected || page.checkVisibility?.() === false || !isWorkspaceSearchKey(event)) return
       event.preventDefault(); event.stopPropagation(); setSearchOpen(value => !value)
     }
     document.addEventListener('keydown', onKey, true)
@@ -1021,10 +1019,12 @@ export function ProductPage({ section, productApi, openSession, openPanel, inbox
     {section === 'inbox' && <UnifiedInbox teamSource={inboxTeam} useSessionStatus={useSessionStatus} useSessions={useSessions}
       snapshot={inboxSnapshot} notificationsAvailable={notificationsAvailable}
       productApi={productApi} onNavigate={onNavigate} openSession={!snapshotStale && !readOnly && currentSnapshot ? openSession : undefined} />}
-    {snapshot && <>{section === 'home' && <WorkspaceHome snapshot={snapshot} onNavigate={onNavigate} openSession={openSession} disabled={disabled} />}
+    {snapshot && <>{section === 'home' && currentSnapshot && <WorkspaceHome snapshot={currentSnapshot} onNavigate={onNavigate}
+      openSession={!snapshotStale ? openSession : undefined} disabled={disabled}
+      onConfigureBot={!disabled && snapshot.availableActions?.includes('binding.inspect') ? botId => setSettingsBot({ api: productApi, botId }) : undefined} />}
       {section === 'notifications' && <NotificationsPanel productApi={productApi} botIds={attention.value?.botIds ?? currentSnapshot?.bots.map(bot => bot.id)}
         available={notificationsAvailable === true} onNavigate={onNavigate} />}
-      {section === 'threads' && <BotThreadsPanel productApi={productApi} botId={focus?.botId ?? snapshot.mainBotId} onOpenSession={!snapshotStale && snapshotApi.current === productApi ? openSession : undefined} available={!snapshotStale && snapshotApi.current === productApi && !snapshot.readOnly && snapshot.availableActions?.includes('threads.list')} />}
+      {section === 'threads' && <BotThreadsPanel productApi={productApi} botId={focus?.botId ?? snapshot.mainBotId} focus={focus} onOpenSession={!snapshotStale && snapshotApi.current === productApi ? openSession : undefined} available={!snapshotStale && snapshotApi.current === productApi && !snapshot.readOnly && snapshot.availableActions?.includes('threads.list')} />}
       {section === 'webPanel' && <WebPanelsPanel productApi={productApi} dispatch={dispatch} busy={disabled} snapshot={snapshot} focus={focus}
         available={!snapshotStale && snapshotApi.current === productApi && !snapshot.readOnly && snapshot.availableActions?.includes('webPanels.list')}
         selectedId={focus?.panelId} onSelect={panelId => navigation.navigate({ section: 'webPanel', panelId })} onLeave={() => onNavigate({ section: 'home' })} />}
@@ -1040,7 +1040,7 @@ export function ProductPage({ section, productApi, openSession, openPanel, inbox
         onReturnToTask={workbenchDraft().task.trim() ? () => { requestWorkbenchView('plan'); openPanel('model-router-galgame') } : undefined}/>}
       {section !== 'notifications' && <footer className="bp-page-footer bp-muted">上次同步 {new Date(section === 'inbox' ? inboxSnapshot?.observedAt ?? snapshot.observedAt : snapshot.observedAt).toLocaleString('zh-CN')}</footer>}</>}
     </div></div>
-  </main><WorkspaceCommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} snapshot={snapshotApi.current === productApi ? snapshot : null} onNavigate={onNavigate} openSession={snapshotApi.current === productApi ? openSession : undefined}/>
+  </main><WorkspaceCommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} snapshot={currentSnapshot} onNavigate={onNavigate} openSession={currentSnapshot && !snapshotStale ? openSession : undefined}/>
   {settingsBot?.api === productApi && <BotSettingsDialog productApi={productApi} botId={settingsBot.botId} onClose={() => setSettingsBot(null)}
     onOpenAi={() => { setSettingsBot(null); onNavigate({ section: 'ai' }) }} onOpenTools={typeof openPanel === 'function' ? () => { setSettingsBot(null); requestWorkbenchView('tools'); openPanel('model-router-galgame') } : undefined}/>}</div>
 }

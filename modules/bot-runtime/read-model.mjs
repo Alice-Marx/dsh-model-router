@@ -82,6 +82,7 @@ export function createProductReadModel({ runtime, lifecycle, providers = {}, act
         readOnly: runtime.readOnly() ?? null,
         bots: Object.values(state.bots).map(bot => ({ id: bot.id, name: bot.name, role: bot.role ?? '', model: bot.model ?? null,
           appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null,
+          ...(bot.kickoff && runtime.kickoffReady?.(bot) === false ? { setupPending: true } : {}),
           sessionId: runtime.chatOf(bot.id), workDir: bot.workDir ?? null, main: state.mainBotIds?.includes(bot.id) ?? false })),
         mainBotId: state.mainBotIds?.[0] ?? null,
         ...Object.fromEntries(values),

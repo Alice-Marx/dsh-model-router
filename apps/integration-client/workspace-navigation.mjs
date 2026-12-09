@@ -25,7 +25,7 @@ export function workspaceNavigation(scope) {
   const key = scope && ['object', 'function'].includes(typeof scope) ? scope : fallbackScope
   if (scopes.has(key)) return scopes.get(key)
   const listeners = new Set()
-  let snapshot = null, version = 0, claimedDraft = 0, goalDraft = ''
+  let snapshot = null, version = 0, claimedDraft = 0, claimedSearch = 0, goalDraft = ''
   const navigation = Object.freeze({
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     getSnapshot: () => snapshot,
@@ -36,7 +36,7 @@ export function workspaceNavigation(scope) {
       snapshot = Object.freeze({
         version: ++version, section: destination.section,
         botId: identity(destination.botId), taskId: identity(destination.taskId), machineId: identity(destination.machineId),
-        panelId: identity(destination.panelId),
+        panelId: identity(destination.panelId), threadId: identity(destination.threadId),
         attemptId: identity(destination.attemptId),
         filter: ['all', 'active', 'attention', 'finished'].includes(destination.filter) ? destination.filter : undefined,
         compose: destination.compose === true,
@@ -51,7 +51,32 @@ export function workspaceNavigation(scope) {
       claimedDraft = requestVersion
       return snapshot.draft
     },
+    claimSearch(requestVersion) {
+      if (!snapshot?.search || snapshot.version !== requestVersion || claimedSearch === requestVersion) return false
+      claimedSearch = requestVersion
+      return true
+    },
   })
   scopes.set(key, navigation)
   return navigation
+}
+
+export function isWorkspaceSearchKey(event) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey
+    || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return false
+  const document = event.target?.ownerDocument ?? (event.target?.nodeType === 9 ? event.target : null)
+  if (event.target?.closest?.('.xterm, .bp-stream-canvas[data-control=true]')) return false
+  return !document?.querySelector('[aria-modal="true"]:not(.bp-palette)')
+}
+
+/** The visible workbench handles its own shortcut before the chat fallback runs. */
+export function installWorkspaceSearchShortcut(document, productApi, openPanel) {
+  const onKey = event => {
+    if (!isWorkspaceSearchKey(event)) return
+    event.preventDefault()
+    workspaceNavigation(productApi).navigate({ section: 'home', search: true })
+    openPanel(PRODUCT_PANELS.home)
+  }
+  document.defaultView.addEventListener('keydown', onKey)
+  return () => document.defaultView.removeEventListener('keydown', onKey)
 }

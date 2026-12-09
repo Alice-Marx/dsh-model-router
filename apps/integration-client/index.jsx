@@ -20,6 +20,7 @@ import { createProductSlots } from './product-slots.jsx'
 import { installDesktopBridge } from './desktop-bridge.mjs'
 import { DesktopPane } from './desktop-pane.jsx'
 import { installWorkspaceAppearance } from './workspace-ui.jsx'
+import { installWorkspaceSearchShortcut } from './workspace-navigation.mjs'
 import { IndependentChatPage } from './independent-chat-page.jsx'
 import { INDEPENDENT_CHAT_PANEL } from './independent-chat-navigation.mjs'
 import independentChatCss from './independent-chat.css'
@@ -58,7 +59,8 @@ export async function apply(ctx) {
     const disposeSurface = installBotSurface(window)
     try {
       const disposeAppearance = installWorkspaceAppearance(window)
-      return () => { try { disposeAppearance() } finally { disposeSurface() } }
+      const disposeSearch = installWorkspaceSearchShortcut(document, api, openPanel)
+      return () => { disposeSearch(); try { disposeAppearance() } finally { disposeSurface() } }
     } catch (error) { disposeSurface(); throw error }
   }
   const dsContext = new Proxy(ctx, { get: (target, key) => key === 'slots' ? slots : key === 'botProductSurface' ? mountProductSurface : Reflect.get(target, key, target) })

@@ -98,7 +98,7 @@ export function BotThreadsPanel(props) {
   return <ThreadPanel key={key} {...props} />
 }
 
-function ThreadPanel({ productApi, botId, available = true, onOpenSession }) {
+function ThreadPanel({ productApi, botId, available = true, onOpenSession, focus }) {
   const [view, setView] = useState(null)
   const [status, setStatus] = useState(available ? 'loading' : 'unavailable')
   const [pending, setPending] = useState(false)
@@ -118,6 +118,7 @@ function ThreadPanel({ productApi, botId, available = true, onOpenSession }) {
   // key, so a retry is answered with the thread the first attempt already made
   // instead of a second one; a new intent mints a new key.
   const createKey = useRef(null)
+  const focusedRow = useRef(null)
   const navigate = id => { if (typeof onOpenSession === 'function') onOpenSession(id) }
 
   // Each write is retired with its Host: a thread only changes after the store
@@ -224,6 +225,12 @@ function ThreadPanel({ productApi, botId, available = true, onOpenSession }) {
   }, [productApi, available, botId])
 
   const threads = view?.threads ?? []
+  const focusedThread = status === 'ready' ? threads.find(thread => thread.threadId === focus?.threadId) : undefined
+  useEffect(() => {
+    if (!focusedThread?.threadId) return
+    focusedRow.current?.focus({ preventScroll: true })
+    focusedRow.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [focus?.version, focusedThread?.threadId])
   const active = threads.find(thread => thread.active) ?? null
   const openCount = threads.filter(thread => !isArchivedThread(thread)).length
   const archivedCount = threads.length - openCount
@@ -305,6 +312,7 @@ function ThreadPanel({ productApi, botId, available = true, onOpenSession }) {
       {status === 'unavailable' && <p className="bp-threads-note">当前连接暂不支持线程目录。宿主接入线程服务后，可在这里为同一个 Bot 建立多条独立会话。</p>}
       {status === 'loading' && <p className="bp-threads-note" role="status">正在读取线程目录…</p>}
       {status === 'error' && <p className="bp-threads-note" role="status">线程目录暂时没有更新，稍后会自动重试。</p>}
+      {status === 'ready' && focus?.threadId && !focusedThread && <p className="bp-threads-note" role="status">当前 Bot 的线程目录中已找不到这条记录。</p>}
       {status === 'ready' && threads.length === 0 && <p className="bp-threads-note">这个 Bot 还没有线程。新建的线程使用 Bot 已保存的模型与权限，互不串上下文。</p>}
       {status === 'ready' && (
         <>
@@ -318,7 +326,9 @@ function ThreadPanel({ productApi, botId, available = true, onOpenSession }) {
           </div>
           <ul className="bp-threads-list">
             {threads.map(thread => (
-              <li key={thread.threadId} className={`bp-thread${thread.active ? ' is-active' : ''}${isArchivedThread(thread) ? ' is-archived' : ''}`} data-thread={thread.threadId} data-state={isArchivedThread(thread) ? 'archived' : 'open'}>
+              <li key={thread.threadId} className={`bp-thread${thread.active ? ' is-active' : ''}${isArchivedThread(thread) ? ' is-archived' : ''}`}
+                ref={thread === focusedThread ? focusedRow : undefined} tabIndex={thread === focusedThread ? -1 : undefined}
+                data-located={thread === focusedThread ? 'true' : undefined} data-thread={thread.threadId} data-state={isArchivedThread(thread) ? 'archived' : 'open'}>
                 {renaming === thread.threadId ? (
                   <div className="bp-thread-rename">
                     <input className="bp-threads-input" value={draft} maxLength={MAX_NAME} aria-label="线程名称"

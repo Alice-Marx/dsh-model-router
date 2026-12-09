@@ -65,6 +65,7 @@ html body[data-bot-product-ui] .bp-threads-button:disabled { opacity: 0.5; curso
 html body[data-bot-product-ui] .bp-threads-button.is-quiet { background: var(--bp-thread-inset); color: var(--bp-thread-ink); }
 
 html body[data-bot-product-ui] .bp-threads-list { list-style: none; margin: 0; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+html body[data-bot-product-ui] .bp-thread[data-located="true"] { outline: 2px solid var(--bp-thread-focus); outline-offset: -2px; }
 html body[data-bot-product-ui] .bp-thread {
   position: relative; display: flex; align-items: stretch; gap: 4px;
   background: var(--bp-thread-surface); border: 1px solid var(--bp-thread-line); border-radius: 10px;

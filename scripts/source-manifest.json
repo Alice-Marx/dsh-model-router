@@ -185,6 +185,7 @@
         "packages/orchestration/src/ai-provider-config.mjs",
         "packages/orchestration/src/ai-provider-google.mjs",
         "packages/orchestration/src/ai-providers.mjs",
+        "packages/orchestration/src/atomic-file-replace.mjs",
         "packages/orchestration/src/binding-product.mjs",
         "packages/orchestration/src/bot-data-actions.mjs",
         "packages/orchestration/src/bot-data-chart.mjs",

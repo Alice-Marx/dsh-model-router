@@ -111,10 +111,10 @@ export function WorkspaceCommandPalette({ open, onClose, snapshot, onNavigate, o
   }
   return <div className="bp-palette-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }} onKeyDown={onKeyDown}>
     <section className="bp-palette" role="dialog" aria-modal="true" aria-labelledby={titleId}><h2 id={titleId} className="bp-sr-only">搜索工作空间</h2>
-      <div className="bp-palette-input"><UiIcon name="search" size={20} /><input ref={input} role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls={listId} aria-activedescendant={results.items.length ? `${listId}-${position}` : undefined} value={query} onChange={event => { setQuery(event.target.value); setCursor(0) }} placeholder="搜索任务、Bot、模型或操作编号…" aria-label="搜索任务、Bot 和电脑" autoComplete="off" /><button ref={close} type="button" aria-label="关闭搜索" onClick={onClose}><UiIcon name="close" size={18} /></button></div>
+      <div className="bp-palette-input"><UiIcon name="search" size={20} /><input ref={input} role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls={listId} aria-activedescendant={results.items.length ? `${listId}-${position}` : undefined} value={query} onChange={event => { setQuery(event.target.value); setCursor(0) }} placeholder="搜索 Bot、线程、任务、网页和设置…" aria-label="搜索工作空间记录" autoComplete="off" /><button ref={close} type="button" aria-label="关闭搜索" onClick={onClose}><UiIcon name="close" size={18} /></button></div>
       <p className="bp-palette-caption">当前工作空间 · 仅搜索已加载记录{snapshot?.tasks?.truncated ? `（任务已加载 ${snapshot.tasks.items?.length ?? 0} / ${snapshot.tasks.total ?? '未知'} 条）` : ''}</p>
       <div className="bp-palette-results" id={listId} role="listbox" aria-label="搜索结果">{results.items.map((row, index) => <button key={row.id} id={`${listId}-${index}`} role="option" aria-selected={index === position} tabIndex={-1} type="button" ref={index === position ? selected : undefined} onMouseMove={() => setCursor(index)} onClick={() => activate(row)}>
-        <span className="bp-result-icon"><UiIcon name={row.icon} size={19} /></span><span className="bp-result-copy"><strong>{row.label}</strong><small>{row.detail}</small></span><span className="bp-result-kind">{{ page: '页面', bot: 'Bot', task: '任务', machine: '电脑' }[row.kind]}</span><UiIcon name="chevron" size={14} />
+        <span className="bp-result-icon"><UiIcon name={row.icon} size={19} /></span><span className="bp-result-copy"><strong>{row.label}</strong><small>{row.detail}</small></span><span className="bp-result-kind">{{ page: '页面', bot: 'Bot', task: '任务', machine: '电脑', thread: '线程', web: '网页', settings: '设置' }[row.kind]}</span><UiIcon name="chevron" size={14} />
       </button>)}{!results.items.length && <p className="bp-search-empty">没有匹配的记录。试试名称、模型或完整任务编号。</p>}</div>
       <footer className="bp-palette-footer"><span><kbd>↑ ↓</kbd> 选择 <kbd>Enter</kbd> 打开 <kbd>Esc</kbd> 关闭</span><span role="status">{results.total} 项{results.truncated ? `，显示前 ${results.items.length} 项` : ''}</span></footer>
     </section>
@@ -152,15 +152,22 @@ export function WorkspaceInbox({ snapshot, onNavigate, openSession, preview = fa
   </section>
 }
 
-export function WorkspaceHome({ snapshot, onNavigate, openSession, disabled }) {
+export function WorkspaceHome({ snapshot, onNavigate, openSession, onConfigureBot, disabled }) {
   const overview = useMemo(() => workspaceOverview(snapshot), [snapshot])
   const [goal, setGoal] = useState('')
-  const { progress, bots, machines, recent, tasksAvailable } = overview
+  const { progress, bots, machines, recent, setupBots, tasksAvailable } = overview
   const canCompose = snapshot.availableActions?.includes('botRoutingInspect')
   const main = bots.find(bot => bot.main)
   const submit = event => { event.preventDefault(); if (!goal.trim() || disabled) return; onNavigate({ section: 'tasks', compose: true, draft: goal.trim() }); setGoal('') }
   return <div className="bp-home">
-    <section className="bp-home-intro"><div><p className="bp-section-kicker">YOUR TEAM, IN MOTION</p><h1>下一件事，<br /><span>和团队一起完成。</span></h1><p>{bots.length ? `${bots.length} 位 Bot 伙伴，与目标、资料和工具在一个工作空间里。` : '从第一位 Bot 开始，组建适合你的工作团队。'}</p></div><div className="bp-home-orbit" aria-hidden="true"><span><UiIcon name="bot" size={35} /></span><i className="bp-orbit-node bp-orbit-one"><UiIcon name="file" size={20} /></i><i className="bp-orbit-node bp-orbit-two"><UiIcon name="computer" size={20} /></i><i className="bp-orbit-node bp-orbit-three"><UiIcon name="check" size={20} /></i></div></section>
+    {setupBots.length > 0 && <section className="bp-home-setup" aria-label="Bot 设置待办">
+      <h2>完成 Bot 设置</h2>
+      <p>保存这些 Bot 的模型、权限与资金绑定后，首条问候才能发出。</p>
+      <ul>{setupBots.map(bot => <li key={bot.id}><span>{bot.name}</span>
+        <button type="button" aria-label={`配置 ${bot.name}`} disabled={disabled}
+          onClick={() => onConfigureBot ? onConfigureBot(bot.id) : onNavigate({ section: 'bindings', botId: bot.id })}>打开设置<UiIcon name="chevron" size={14} /></button>
+      </li>)}</ul>
+    </section>}
     <div className="bp-home-stats" aria-label="已加载任务概览">{[['active', '进行中的任务', 'activity'], ['attention', '需要你处理', 'inbox'], ['finished', '已结束的任务', 'check']].map(([filter, label, icon]) => <button key={filter} type="button" onClick={() => onNavigate({ section: filter === 'attention' ? 'inbox' : 'tasks', filter })}><span className="bp-stat-icon"><UiIcon name={icon} size={18} /></span><span><strong>{tasksAvailable ? progress.counts[filter] : '—'}</strong><small>{label}</small></span><UiIcon name="arrow" size={15} /></button>)}<button type="button" onClick={() => onNavigate({ section: 'machines' })}><span className="bp-stat-icon"><UiIcon name="computer" size={18} /></span><span><strong>{snapshot.machines?.status === 'available' ? overview.onlineMachines : '—'}<em> / {snapshot.machines?.status === 'available' ? machines.length : '—'}</em></strong><small>在线电脑</small></span><UiIcon name="arrow" size={15} /></button></div>
     {overview.tasksTruncated && <p className="bp-loaded-note">任务统计仅包含已加载的 {progress.items.length} / {snapshot.tasks.total ?? '未知'} 条记录。</p>}
     <div className="bp-home-main"><div className="bp-home-primary"><section className="bp-goal-card"><div className="bp-section-heading"><div><p className="bp-section-kicker">START SOMETHING</p><h2>你想完成什么？</h2></div><span className="bp-goal-symbol"><UiIcon name="spark" size={21} /></span></div>

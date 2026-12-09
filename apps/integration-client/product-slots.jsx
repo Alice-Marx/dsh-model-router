@@ -41,7 +41,9 @@ export function createProductSlots(slots,openPanel,productApi,TeamSidebar,client
         const sidebarAddon=useMemo(()=>function Footer({wide}){
           const go=id=>{props.actions?.setLeftDrawer?.(false);return openPanel(id)}
           return <>
-            <WorkspaceShortcuts compact={!wide} onNavigate={section => {workspaceNavigation(productApi).navigate({section,botId:focusedBot.current});return go(PRODUCT_PANELS[section])}}/>
+            <WorkspaceShortcuts compact={!wide}
+              onSearch={() => { workspaceNavigation(productApi).navigate({ section: 'home', search: true }); return go(PRODUCT_PANELS.home) }}
+              onNavigate={section => {workspaceNavigation(productApi).navigate({section,botId:focusedBot.current});return go(PRODUCT_PANELS[section])}}/>
             <ContactAttentionNavigation productApi={productApi} compact={!wide}
               inboxTeam={client.inboxTeam} useSessionStatus={props.useSessionStatus} useSessions={props.useSessions}
               onNavigate={input=>{workspaceNavigation(productApi).navigate(input);return go(PRODUCT_PANELS[input.section])}}

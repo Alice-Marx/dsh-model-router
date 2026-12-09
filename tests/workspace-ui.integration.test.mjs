@@ -13,7 +13,7 @@ const parent = resolve('tmp/integration/workspace-upgrade'); await mkdir(parent,
 const directory = await mkdtemp(join(parent, 'components-')), output = join(directory, 'workspace.mjs')
 const bundle = await build({ stdin: { contents: "export * from './apps/integration-client/panels.jsx'; export * from './apps/integration-client/workspace-ui.jsx'; export * from './apps/integration-client/workspace-navigation.mjs'; export { ContactAttentionNavigation } from './apps/integration-client/contact-attention.jsx'", resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, platform: 'node', format: 'esm', external: ['react', 'react-dom', 'react-dom/*'], write: false , loader: { '.css': 'text' } })
 await writeFile(output, bundle.outputFiles[0].contents)
-const { ProductPage, Tasks, WorkspaceInbox, ContactAttentionNavigation, workspaceNavigation, workspaceAppearance, installWorkspaceAppearance } = await import(pathToFileURL(output))
+const { ProductPage, Tasks, WorkspaceInbox, ContactAttentionNavigation, workspaceNavigation, workspaceAppearance, installWorkspaceAppearance, installWorkspaceSearchShortcut } = await import(pathToFileURL(output))
 
 test('the registered product page owns its compact toolbar and opens only the current Host committed Bot settings',async()=>{
   await withDom(async({render,container,click})=>{
@@ -41,6 +41,62 @@ const sample = () => ({ schemaVersion: 1, observedAt: '2026-11-07T12:00:00Z', re
     { taskId: 'same', botId: 'b', title: '写作待核对', state: 'needs-reconciliation', operationId: 'operation-b', updatedAt: 200 },
     { taskId: 'approval', botId: 'a', title: '审批原始任务', state: 'waiting-approval', updatedAt: 300 },
   ] }, machines: { status: 'available', items: [] }, availableActions: [] })
+
+test('global search enters from chat and locates a thread without opening or creating a session', async () => {
+  await withDom(async ({ render, container, key, type, settle }) => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+    const snapshot = sample(), opened = [], sessions = [], calls = []
+    const thread = { botId: 'b', threadId: 'archived-thread', name: '年度归档会话', archivedAt: 0 }
+    snapshot.threads = { status: 'available', items: [thread] }
+    snapshot.availableActions = ['threads.list']
+    const api = { snapshot: async () => snapshot, dispatch: async (action, payload) => {
+      calls.push({ action, payload })
+      assert.equal(action, 'threads.list')
+      return { threads: [thread], activeThreadId: null }
+    } }
+    const openPanel = id => opened.push(id)
+    const dispose = installWorkspaceSearchShortcut(document, api, openPanel)
+    try {
+      await render(React.createElement('input', { 'aria-label': '商议中的聊天草稿' }))
+      const composer = container.querySelector('input')
+      await key(composer, 'k', { ctrlKey: true, isComposing: true })
+      assert.equal(opened.length, 0)
+      await key(composer, 'k', { ctrlKey: true })
+      assert.deepEqual(opened, ['bot-product-home'])
+      const props = { productApi: api, openPanel, openSession: id => sessions.push(id) }
+      await render(React.createElement(ProductPage, { ...props, section: 'home' }))
+      await type('input[role=combobox]', '年度归档会话')
+      await key(container.querySelector('input[role=combobox]'), 'Enter')
+      assert.equal(opened.at(-1), 'bot-product-threads')
+      await render(React.createElement(ProductPage, { ...props, section: 'threads' }))
+      await settle(() => {})
+      const row = container.querySelector('[data-located=true]')
+      assert.equal(row?.dataset.thread, 'archived-thread')
+      assert.equal(document.activeElement, row)
+      assert.deepEqual(calls, [{ action: 'threads.list', payload: { botId: 'b' } }])
+      assert.deepEqual(sessions, [])
+    } finally { dispose() }
+  })
+})
+
+test('home opens settings for the Bot whose first greeting is waiting', async () => {
+  await withDom(async ({ render, container, click, button }) => {
+    const snapshot = sample()
+    snapshot.mainBotId = 'a'
+    snapshot.bots[1].setupPending = true
+    snapshot.availableActions = ['binding.inspect']
+    const binding = chatSettingsFixture(snapshot.bots[1])
+    const api = { snapshot: async () => snapshot, dispatch: binding.dispatch }
+    await render(React.createElement(ProductPage, { section: 'home', productApi: api }))
+    assert.ok(container.querySelector('section[aria-label="Bot 设置待办"]'))
+    assert.equal(button('配置 研究伙伴'), undefined)
+    assert.equal(binding.calls.length, 0)
+    await click('配置 写作伙伴')
+    assert.ok(document.querySelector('.bp-bot-settings-dialog'))
+    assert.ok(binding.calls.length > 0)
+    assert.ok(binding.calls.every(call => call.action === 'binding.inspect' && call.payload.botId === 'b'))
+  })
+})
 
 async function withDom(work) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://workspace.fixture/' })

@@ -69,3 +69,23 @@ test('search ranks names first and routes exact compound identities without insp
   assert.equal(limited.items.length, 3); assert.equal(limited.truncated, true)
   assert.equal(workspaceSearch({ ...snapshot, tasks: { status: 'blocked', items: snapshot.tasks.items } }, 'operation-original').items.length, 0)
 })
+
+test('search indexes visible thread and pinned-page names without indexing history, session IDs or URLs', () => {
+  const snapshot = sample()
+  snapshot.bots[0].sessionId = 'private-session'
+  snapshot.threads = { status: 'available', items: [
+    { botId: 'a', threadId: 'shared-thread', name: '年度复盘', transcript: 'private-transcript' },
+    { botId: 'b', threadId: 'shared-thread', name: '年度复盘', archivedAt: 0 },
+    { botId: 'retired', threadId: 'retired-thread', name: '年度复盘' },
+  ] }
+  snapshot.webPanels = { status: 'available', items: [{ id: 'metrics', name: '质量仪表盘', url: 'https://private-url.example/' }] }
+  const matches = workspaceSearch(snapshot, '年度复盘').items
+  assert.equal(matches.length, 2)
+  assert.notEqual(matches[0].id, matches[1].id)
+  assert.deepEqual(matches[1].target, { section: 'threads', botId: 'b', threadId: 'shared-thread' })
+  assert.match(matches[1].detail, /已归档/)
+  assert.deepEqual(workspaceSearch(snapshot, '质量仪表盘').items[0].target, { section: 'webPanel', panelId: 'metrics' })
+  assert.deepEqual(workspaceSearch(snapshot, '研究伙伴 设置').items[0].target, { section: 'bindings', botId: 'a' })
+  assert.equal(workspaceSearch(snapshot, 'private-').total, 0)
+  assert.equal(workspaceSearch({ ...snapshot, threads: { ...snapshot.threads, status: 'blocked' } }, '年度复盘').total, 0)
+})

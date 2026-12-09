@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { createBotRoutineStore } from '../packages/orchestration/src/bot-routine-store.mjs'
+import { replaceAtomicFile } from '../packages/orchestration/src/atomic-file-replace.mjs'
 import { createRoutineDesktopSession } from '../packages/orchestration/src/routine-session.mjs'
 import { createRoutineExecutionService } from '../packages/orchestration/src/routine-execution.mjs'
 import { createAcknowledgedRoutineRecorder } from '../apps/integration-client/routine-recorder.mjs'
@@ -15,6 +16,36 @@ const bot = { botId: 'bot-a' }
 const text = value => ({ type: 'text', text: value })
 const input = event => ({ action: 'input', event, delayMs: 0 })
 const code = expected => failure => failure.code === expected
+
+test('atomic replacement retries the same temporary file on transient sharing failures', () => {
+  let attempts = 0
+  replaceAtomicFile('journal.tmp', 'journal.json', (source, target) => {
+    assert.equal(source, 'journal.tmp')
+    assert.equal(target, 'journal.json')
+    attempts++
+    if (attempts <= 2) throw Object.assign(new Error('sharing violation'), { code: attempts === 1 ? 'EPERM' : 'EBUSY' })
+  })
+  assert.equal(attempts, 3)
+  attempts = 0
+  assert.throws(() => replaceAtomicFile('journal.tmp', 'journal.json', () => {
+    attempts++
+    throw Object.assign(new Error('volume full'), { code: 'ENOSPC' })
+  }), code('ENOSPC'))
+  assert.equal(attempts, 1)
+})
+
+test('saving a routine preserves a corrupt catalog instead of overwriting it as empty', () => {
+  mkdirSync(base, { recursive: true })
+  const store = createBotRoutineStore({ dir: mkdtempSync(join(base, 'routine-corrupt-')) })
+  const routine = { name: 'Sample', steps: [{ action: 'wait', ms: 1 }] }
+  store.save('bot-a', routine)
+  const invalid = '{"schemaVersion":1,"bots":'
+  writeFileSync(store.file, invalid)
+  assert.throws(() => store.list('bot-a'), code('ROUTINE_STORE_CORRUPT'))
+  assert.throws(() => store.save('bot-a', routine), code('ROUTINE_STORE_CORRUPT'))
+  assert.throws(() => store.remove('bot-a', 'existing'), code('ROUTINE_STORE_CORRUPT'))
+  assert.equal(readFileSync(store.file, 'utf8'), invalid)
+})
 
 async function fixture(t, options = {}) {
   mkdirSync(base, { recursive: true })
