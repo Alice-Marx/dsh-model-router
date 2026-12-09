@@ -4,6 +4,7 @@ import Database from 'better-sqlite3'
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openTaskJournal } from '../packages/orchestration/src/task-journal.mjs'
+import { taskHash } from '../packages/orchestration/src/task-contract.mjs'
 import { createTaskService } from '../packages/orchestration/src/task-service.mjs'
 import { createAuthority } from '../packages/capability-broker/src/authority.mjs'
 import { createPrincipalDirectory } from '../packages/orchestration/src/principals.mjs'
@@ -106,4 +107,47 @@ test('task inspection is owner authenticated, committed-grant scoped, read-only 
   await assert.rejects(model.dispatch({ ...request, payload: { ...request.payload, botId: 'bot-b' } }, { kind: 'owner' }), /TASK_NOT_FOUND/)
   directory.replaceGrant('bot-a', { tools: [], modelRoutes: [] })
   await assert.rejects(model.dispatch(request, { kind: 'owner' }), /TOOL_DENIED/)
+})
+
+test('task inspection returns a Bot execution session only while the task owner owns that session', async t => {
+  const { j, f } = await fixture(t), authority = createAuthority(), directory = createPrincipalDirectory(authority)
+  t.after(() => authority.dispose())
+  directory.register('bot-a', { tools: ['task/read'], modelRoutes: [] })
+  const subject = directory.forBot('bot-a'), sessionId = 'original-agent-session'
+  const detach = directory.bind('bot-a', { session: { id: sessionId } })
+  const service = createTaskService({ journal: j, authority, directory, backends: [] })
+  const targetHash = taskHash(payload.target)
+  const row = j.submit(f, 'bot-a', 'linked', 'hash', { ...payload, backend: 'bot-turn-read', targetHash }, 50_000, 1)
+  j.claim(f, 'bot-a', row.taskId, 2)
+  j.linkExecution(f, 'bot-a', row.taskId, row.attemptId, {
+    kind: 'bot-turn', runId: 'private-run', sessionId,
+    marker: { schemaVersion: 1, taskId: row.taskId, attemptId: row.attemptId, operationId: row.operationId, targetHash },
+  }, 3)
+  const inspect = () => inspectProductTask({ service, journal: j, subject, taskId: row.taskId,
+    canOpenSession(id) { try { return directory.forSession(id) === subject } catch { return false } } })
+  assert.equal(inspect().attempts[0].sessionId, sessionId)
+  assert.doesNotMatch(JSON.stringify(inspect()), /executionRef|targetHash/)
+  detach()
+  assert.equal(inspect().attempts[0].sessionId, undefined)
+})
+
+test('task inspection identifies the plan dependencies that still gate an authorized work package', async t => {
+  const { j, f } = await fixture(t), authority = createAuthority(), directory = createPrincipalDirectory(authority)
+  t.after(() => authority.dispose())
+  directory.register('bot-a', { tools: ['task/read'], modelRoutes: [] })
+  const subject = directory.forBot('bot-a')
+  const service = createTaskService({ journal: j, authority, directory, backends: [] })
+  const pkg = (id, dependsOn, acceptance = []) => ({ id, targetBotId: 'bot-a', objective: id, dependsOn, acceptance, effectClass: 'read' })
+  const plan = { schemaVersion: 1, taskId: 'demo-plan', origin: { kind: 'private', botId: 'bot-a', sessionId: null },
+    planRevision: 1, packages: [pkg('input', []), pkg('check', ['input'], ['检查结果'])] }
+  const [input, check] = j.submitPlan(f, 'bot-a', 'plan', plan, 1, {
+    deadline: 50_000,
+    payloads: plan.packages.map(({ id }) => ({ id, payload: { ...payload, target: { ...payload.target, effect: 'read' } } })),
+  }).packages
+  const inspect = () => inspectProductTask({ service, journal: j, subject, taskId: check.taskId })
+  assert.deepEqual(inspect().dependencies, [{ id: 'input', state: 'ready' }])
+  assert.deepEqual(inspect().acceptance, ['检查结果'])
+  j.claim(f, 'bot-a', input.taskId, 2)
+  j.finish(f, 'bot-a', input.taskId, input.attemptId, 'succeeded', {}, 3)
+  assert.deepEqual(inspect().dependencies, [{ id: 'input', state: 'succeeded' }])
 })

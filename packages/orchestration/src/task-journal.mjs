@@ -53,7 +53,7 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
   const stmt = sql => {if(closed)fail('TASK_JOURNAL_CLOSED');return db.prepare(sql)}
   // Every write retries a locked file within a bound; a policy refusal inside
   // `work` still surfaces on the first attempt.
-  const transact = work => writeTransaction(db,()=>{const result=work();refreshPlans();return result},{deadlineMs:writeDeadlineMs})
+  const transact = (work, retriedTaskId = null) => writeTransaction(db,()=>{const result=work();refreshPlans(retriedTaskId);return result},{deadlineMs:writeDeadlineMs})
   // `leaseClock:'db'` makes lease expiry and every fence read the database's
   // clock, so a Host whose wall clock drifted cannot hand its own lease to
   // another runner. Fixtures keep the injected clock ('app') to simulate time.
@@ -207,20 +207,42 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
     if(!intent||intent.state!=='preparing'||intent.epoch!==epoch())fail('TASK_ADMISSION_CONFLICT')
     return{task,current,intent}
   }
-  const refreshPlans=()=>{
+  function resumeDependencyBlockedTasks(now, upstreamPackageId = null) {
+    // A dependency-blocked attempt was never dispatched. Keep its original identity.
+    const rows = stmt(`SELECT t.id AS task_id,p.id AS package_id,a.id AS attempt_id,o.id AS operation_id
+      FROM task_plan_packages m
+      JOIN task_plans plan ON plan.id=m.plan_id
+      JOIN tasks t ON t.id=m.task_id
+      JOIN packages p ON p.id=m.package_id
+      JOIN attempts a ON a.id=p.current_attempt
+      JOIN operations o ON o.attempt_id=a.id
+      WHERE plan.cancel_requested=0 AND t.deadline_ms>? AND t.state='blocked'
+        AND a.started_ms IS NULL AND a.generation IS NULL AND o.started_ms IS NULL
+        AND json_extract(a.result,'$.code')='DEPENDENCY_FAILED'
+        AND (? IS NULL OR p.id IN (SELECT package_id FROM task_package_deps WHERE depends_on=?))
+        AND NOT EXISTS(SELECT 1 FROM task_package_deps d JOIN packages parent ON parent.id=d.depends_on
+          WHERE d.package_id=p.id AND parent.state!='succeeded')`).all(now,upstreamPackageId,upstreamPackageId)
+    for (const row of rows) {
+      stmt("UPDATE tasks SET state='ready',updated_ms=? WHERE id=?").run(now,row.task_id)
+      stmt("UPDATE packages SET state='ready' WHERE id=?").run(row.package_id)
+      stmt("UPDATE attempts SET state='ready',finished_ms=NULL,result=NULL WHERE id=?").run(row.attempt_id)
+      stmt("UPDATE operations SET state='queued',finished_ms=NULL WHERE id=?").run(row.operation_id)
+      event(row.task_id,row.attempt_id,'queued',now,{operationId:row.operation_id,code:'DEPENDENCIES_RESOLVED'})
+    }
+  }
+
+  const refreshPlans=(retriedTaskId = null)=>{
     let blocked
     do{
       blocked=stmt("SELECT t.id,MAX(parent_task.updated_ms) AS updated_ms FROM tasks t JOIN packages p ON p.task_id=t.id JOIN attempts a ON a.id=p.current_attempt JOIN task_package_deps d ON d.package_id=p.id JOIN packages parent ON parent.id=d.depends_on JOIN tasks parent_task ON parent_task.id=parent.task_id WHERE t.state='ready' AND a.started_ms IS NULL AND parent.state IN ('failed','cancelled','blocked','skipped') GROUP BY t.id").all()
       for(const row of blocked){const a=latest(row.id);updateAll(row.id,a,'blocked',row.updated_ms,{code:'DEPENDENCY_FAILED',notStarted:true});event(row.id,a.id,'dependency-blocked',row.updated_ms,{code:'DEPENDENCY_FAILED'})}
     }while(blocked.length)
-    // A plan that is at rest cannot change on this write: its state is derived
-    // from its members' states and from its own cancel flag, and every member
-    // write bumps `updated_ms`. Selecting the candidates once keeps a Host with
-    // many finished plans from paying for all of them on every journal write.
+    // Refresh live plans and settled plans with a changed member. A retry can
+    // reopen a settled plan within the same clock tick, so include it explicitly.
     const candidates=stmt(`SELECT p.id,p.state,p.cancel_requested,p.updated_ms FROM task_plans p
       WHERE p.state NOT IN ('succeeded','cancelled','failed')
         OR (p.cancel_requested=1 AND p.state NOT IN ('cancelling','cancelled'))
-        OR EXISTS(SELECT 1 FROM task_plan_packages m JOIN tasks t ON t.id=m.task_id WHERE m.plan_id=p.id AND t.updated_ms>p.updated_ms)`).all()
+        OR EXISTS(SELECT 1 FROM task_plan_packages m JOIN tasks t ON t.id=m.task_id WHERE m.plan_id=p.id AND (t.updated_ms>p.updated_ms OR t.id=?))`).all(retriedTaskId)
     for(const plan of candidates){
       const rows=stmt('SELECT t.state,t.updated_ms FROM task_plan_packages m JOIN tasks t ON t.id=m.task_id WHERE m.plan_id=?').all(plan.id)
       const states=rows.map(row=>row.state),pending=states.some(state=>['ready','admitting','running','cancelling','waiting-budget','needs-reconciliation'].includes(state))
@@ -317,6 +339,7 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
           updateAll(row.task_id,row,'needs-reconciliation',now,{code:'HOST_INTERRUPTED',outcome:'unknown',cancelRequested:row.state==='cancelling'})
           event(row.task_id,row.id,'interrupted',now,{previousGeneration:row.generation,operationId:row.operation_id})
         }
+        resumeDependencyBlockedTasks(now)
         return rows.length
       })
     },
@@ -557,6 +580,7 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
           stmt('INSERT OR IGNORE INTO legacy_task_runs VALUES(?,?,?)').run(runId,id,owner)
         }
         updateAll(id,current,final,now,{...result,...(outcome==='unknown'?{cancelRequested:task.state==='cancelling'}:{})});event(id,current.id,'settled',now,{outcome:final})
+        if(final==='succeeded')resumeDependencyBlockedTasks(now,current.package_id)
         if(final==='cancelled'&&current.started_ms===null){
           stmt('UPDATE packages SET state=? WHERE id=?').run('skipped',current.package_id)
           stmt('UPDATE attempts SET state=? WHERE id=?').run('skipped',current.id)
@@ -603,13 +627,14 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
         if(verdict.outcome!=='unknown'&&(!ref||ref.reference_hash!==verdict.referenceHash||!/^[a-f0-9]{64}$/.test(verdict.evidenceHash??'')))fail('INVALID_TASK_RECONCILIATION_PROOF')
         canonicalTaskJson(verdict)
         if(verdict.outcome!=='unknown'&&needsStopProof(task,current,{summary:verdict.summary}))verdict={...verdict,outcome:'unknown',reason:'TASK_STOP_UNCONFIRMED'}
+        const cancelled=JSON.parse(current.result??'{}').cancelRequested===true
         if(verdict.outcome!=='unknown'){
-          const cancelled=JSON.parse(current.result??'{}').cancelRequested===true
           updateAll(id,current,cancelled?'cancelled':verdict.outcome,now,{code:'RECONCILED_FROM_EXECUTION_RECORD',evidenceHash:verdict.evidenceHash,...(verdict.summary?{summary:verdict.summary}:{})})
         }
         stmt('INSERT INTO task_reconciliations(attempt_id,at_ms,outcome,evidence) VALUES(?,?,?,?)').run(attemptId,now,verdict.outcome,canonicalTaskJson(verdict))
         stmt('INSERT INTO task_commands VALUES(?,?,?,?,?,?)').run(owner,key,'reconcile',hash,id,attemptId)
         event(id,attemptId,'reconciled',now,verdict)
+        if(!cancelled&&verdict.outcome==='succeeded')resumeDependencyBlockedTasks(now,current.package_id)
         return view(owner,id)
       })
     },
@@ -630,9 +655,34 @@ export function openTaskJournal(Database, path, {database=null,financialEpoch=nu
         const attemptId=makeAttempt(id,previous.package_id,previous.number+1,previous.id,now)
         stmt('INSERT INTO task_commands VALUES(?,?,?,?,?,?)').run(owner,key,'retry',hash,id,attemptId)
         return view(owner,id)
-      })
+      },id)
     },
     events(owner,id) {owned(owner,id);return stmt('SELECT * FROM task_events WHERE task_id=? ORDER BY seq').all(id)},
+    planAcceptance(owner,id) {
+      owned(owner,id)
+      const row = stmt(`SELECT json_extract(item.value,'$.acceptance') AS acceptance
+        FROM task_plan_packages member JOIN task_plans plan ON plan.id=member.plan_id
+        JOIN json_each(plan.payload,'$.packages') item
+        WHERE member.task_id=? AND json_extract(item.value,'$.id')=member.logical_id`).get(id)
+      return row ? JSON.parse(row.acceptance) : []
+    },
+    planDependencies(owner,id) {
+      owned(owner,id)
+      return stmt(`SELECT parent.logical_id AS id,p.state
+        FROM task_plan_packages child
+        JOIN task_package_deps d ON d.package_id=child.package_id
+        JOIN task_plan_packages parent ON parent.package_id=d.depends_on AND parent.plan_id=child.plan_id
+        JOIN packages p ON p.id=parent.package_id
+        WHERE child.task_id=? ORDER BY parent.rowid`).all(id)
+    },
+    botTurnSessions(owner,id) {
+      owned(owner,id)
+      const rows = stmt(`SELECT a.id AS attempt_id,json_extract(r.reference,'$.sessionId') AS session_id
+        FROM packages p JOIN attempts a ON a.package_id=p.id
+        JOIN task_execution_refs r ON r.attempt_id=a.id
+        WHERE p.task_id=? AND json_extract(r.reference,'$.kind')='bot-turn'`).all(id)
+      return new Map(rows.map(row => [row.attempt_id,row.session_id]))
+    },
     timeline(owner,id,{limit=80}={}) {
       owned(owner,id)
       if(!Number.isSafeInteger(limit)||limit<1||limit>200)fail('INVALID_TASK_HISTORY_LIMIT')

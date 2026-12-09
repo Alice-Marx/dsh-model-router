@@ -15,7 +15,7 @@ export function BotModelPicker({ models = [], value = '', onSelect, disabled = f
   const [placement, setPlacement] = useState(null)
   const trigger = useRef(null), panel = useRef(null), search = useRef(null)
   const close = (restore = true) => { setOpen(false); if (restore) trigger.current?.focus() }
-  const filtered = models.filter(model => (!provider || model.provider === provider) && `${model.provider} ${model.model} ${model.label ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const filtered = models.filter(model => (!provider || model.provider === provider) && `${model.provider} ${model.model} ${model.label ?? ''} ${model.agentDriver ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
   useEffect(() => {
     const style = document.createElement('style'); style.dataset.botModelPicker = '1'; style.textContent = css; document.head.append(style)
     return () => style.remove()
@@ -75,7 +75,7 @@ export function BotModelPicker({ models = [], value = '', onSelect, disabled = f
         <nav className="bp-model-provider-rail" aria-label="模型提供商"><button type="button" aria-pressed={!provider} onClick={() => setProvider('')}>全部提供商</button>{providers.map(id => <button type="button" data-provider={id} aria-pressed={provider === id} key={id} onClick={() => setProvider(id)}><span aria-hidden="true">{providerName(id).slice(0, 2).toUpperCase()}</span>{providerName(id)}</button>)}</nav>
         <div className="bp-model-results" role="group" aria-label="可用模型"><p className="bp-model-results-caption">{provider ? providerName(provider) : '全部模型'}<span>{filtered.length}</span></p>{filtered.length ? filtered.map(model => {
           const route = routeOf(model)
-          return <button key={route} data-model-choice={route} data-route={route} className="bp-model-option" type="button" aria-pressed={route === value} onClick={() => choose(model)}><span><strong>{labelOf(model)}</strong><small>{providerName(model.provider)} · {model.model}</small></span>{route === value && <UiIcon name="check" size={16}/>}</button>
+          return <button key={route} data-model-choice={route} data-route={route} className="bp-model-option" type="button" aria-pressed={route === value} onClick={() => choose(model)}><span><strong>{labelOf(model)}</strong><small>{providerName(model.provider)}{model.agentDriver ? ' · ' + model.agentDriver : ''} · {model.model}</small></span>{route === value && <UiIcon name="check" size={16}/>}</button>
         }) : <p className="bp-model-empty">没有匹配的模型，试试其他关键词或提供商。</p>}</div>
       </div>
       <footer>{note}</footer>

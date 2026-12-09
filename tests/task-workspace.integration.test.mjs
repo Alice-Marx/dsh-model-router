@@ -156,13 +156,16 @@ test('product page reads history without refreshing or mutating and discards it 
 })
 
 test('a notification can read an older task outside the loaded list and locate the original attempt without offering current-attempt actions',async()=>{
-  await domFixture(async({render,container})=>{
+  await domFixture(async({render,container,click})=>{
     const value=snapshot([task('other','running')]);value.tasks.total=700;value.tasks.truncated=true;value.availableActions=['task.inspect','task.retry','task.cancel']
-    const original={...task('older'),attemptId:'latest-attempt'},calls=[]
-    const history={task:original,attempts:[{attemptId:'original-attempt',number:1,state:'failed',operationId:'original-operation'},{attemptId:'latest-attempt',number:2,state:'failed',operationId:'latest-operation'}],
+    const original={...task('older'),attemptId:'latest-attempt'},calls=[],opened=[]
+    const history={task:original,dependencies:[{id:'prepare-report', state:'succeeded'}],acceptance:['检查原执行结果'],attempts:[{attemptId:'original-attempt',number:1,state:'failed',operationId:'original-operation',sessionId:'original-session'},{attemptId:'latest-attempt',number:2,state:'failed',operationId:'latest-operation',sessionId:'latest-session'}],
       timeline:{total:2,truncated:false,items:[{seq:1,kind:'settled',attemptId:'original-attempt',at:100},{seq:2,kind:'settled',attemptId:'latest-attempt',at:200}]}}
-    await render({snapshot:value,submissionScope:{},focus:{version:1,botId:'a',taskId:'older',attemptId:'original-attempt'},inspect:async payload=>{calls.push(payload);return history},dispatch:async()=>assert.fail('opening history cannot execute an action')})
+    await render({snapshot:value,submissionScope:{},focus:{version:1,botId:'a',taskId:'older',attemptId:'original-attempt'},inspect:async payload=>{calls.push(payload);return history},openSession:id=>opened.push(id),dispatch:async()=>assert.fail('opening history cannot execute an action')})
     assert.deepEqual(calls,[{botId:'a',taskId:'older'}])
+    await click('打开执行会话');assert.deepEqual(opened,['original-session'])
+    assert.match(container.querySelector('[aria-label="工作包验收标准"]').textContent,/检查原执行结果/)
+    assert.match(container.querySelector('[aria-label="前置工作包"]').textContent,/prepare-report.*已完成/)
     const shown=container.querySelector('[aria-label="任务详情"]');assert.match(shown.textContent,/工作 older/);assert.match(shown.textContent,/当前任务已进入后续尝试/)
     assert.match(shown.querySelector('[aria-label="所选原执行尝试"]').textContent,/original-attempt.*original-operation/)
     assert.equal(shown.querySelectorAll('li[data-focused-attempt]').length,1)

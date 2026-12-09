@@ -108,6 +108,8 @@ export function createTaskService({journal,authority,directory,backends,within=(
       },Math.max(10,Math.floor(executionLeaseMs/3)));renewal.unref()
       result=await authority.run(lease.token,binding,backend.capability,({signal})=>within(subject,signal,async()=>{
         executionSignal=signal
+        const acceptance = task.planId && ['bot-turn-read', 'bot-turn-write'].includes(backend.id)
+          ? journal.planAcceptance(task.ownerBotId, task.taskId) : []
         const run=()=>{
         // A delayed within/admission callback cannot dispatch after this
         // invocation has settled or after its authority was cancelled.
@@ -121,6 +123,7 @@ export function createTaskService({journal,authority,directory,backends,within=(
         legacyRunIds:task.legacyRunIds,
         operationId:task.operationId,targetHash:task.input.targetHash,
         ownerBotId:task.ownerBotId,
+        ...(acceptance.length ? { acceptance } : {}),
         checkpoint:reference=>admission?admission.checkpoint(reference):journal.linkExecution(identity,task.ownerBotId,task.taskId,task.attemptId,reference,now()),
         beforeAdmission:()=>admission?journal.assertPreparing(identity,task.ownerBotId,task.taskId,task.attemptId,now()):journal.assertDispatch(identity,task.ownerBotId,task.taskId,task.attemptId,now()),
         beforeRequest:()=>journal.assertDispatch(identity,task.ownerBotId,task.taskId,task.attemptId,now()),

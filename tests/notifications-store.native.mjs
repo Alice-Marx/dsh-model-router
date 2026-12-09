@@ -212,3 +212,16 @@ test('empty owners and invalid arguments degrade to an empty, available feed', a
   assert.throws(() => createBotNotifications({ Database, file: npath, journal: {}, botIds: () => [] }), /BOT_NOTIFICATIONS_JOURNAL_REQUIRED/)
   s.close()
 })
+
+test('an inconclusive receipt check remains actionable in the notifications feed', async t => {
+  const { j, f, npath } = await fixture(t)
+  const row = reconcileTask(j, f, 'bot-a', 'missing-receipt', 1)
+  const s = store(npath, j, scope(['bot-a']))
+  t.after(() => s.close())
+  j.reconcile(f, 'bot-a', row.taskId, row.attemptId, 'observe', 'observe', { outcome: 'unknown' }, 5)
+  const newest = s.list().items[0]
+  assert.equal(newest.kind, 'reconciled')
+  assert.equal(newest.category, 'reconcile')
+  assert.equal(newest.tone, 'urgent')
+  assert.equal(newest.outcome, 'unknown')
+})

@@ -328,3 +328,15 @@ test('worker turn: a historical mixed-input receipt is rechecked without replay,
     if (!contaminated) assert.equal(observed.result.summary.text, 'original result, not a repeated run')
   }
 })
+
+test('worker turn: receives the committed acceptance criteria for its work package', async t => {
+  const f = await hostFixture(t)
+  const acceptance = ['报告读取结果', '确认这一轮没有写入资料库']
+  const report = await f.routing.dispatch({ text: 'READ private file', acceptance }, { kind: 'owner' })
+  await until(() => f.task(report).state === 'succeeded')
+  const assignment = f.messages.find(entry => entry.message.source?.role === 'routed-task')
+  assert.ok(assignment)
+  assert.match(assignment.message.content[0].text, /验收标准。交付时逐项说明结果与证据/)
+  for (const criterion of acceptance) assert.ok(assignment.message.content[0].text.includes(criterion))
+  assert.equal(f.task(report).input.input.task, 'READ private file')
+})

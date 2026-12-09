@@ -125,3 +125,78 @@ test('plan refresh/native: cancelling a plan records the request once', async (t
   const events = journal.events('bot-0', view.packages[0].taskId).filter((entry) => entry.kind === 'cancel-requested')
   assert.equal(events.length, 1, 'one cancellation is one recorded request')
 })
+
+test('plan recovery keeps the original receipt and resumes only the unstarted dependents of a retried package', async t => {
+  const {journal, fence, next} = await seeded(t, {plans: 0})
+  const plan = planOf([
+    pkg('remote-runtime'), pkg('workspace-recovery'),
+    pkg('integration', ['remote-runtime', 'workspace-recovery']),
+    pkg('report', ['integration']),
+  ], 'receipt-recovery')
+  const at = next()
+  const submitted = journal.submitPlan(fence, 'bot-0', 'receipt-recovery', plan, at, preparedOf(plan, at + 1000))
+  const [runtime, workspace, integration, report] = submitted.packages
+  const current = () => journal.getPlan('bot-0', submitted.planId)
+  const ready = () => journal.ready().map(row => row.id).sort()
+
+  assert.deepEqual(ready(), [runtime.taskId, workspace.taskId].sort())
+  journal.claim(fence, 'bot-0', runtime.taskId, at)
+  journal.finish(fence, 'bot-0', runtime.taskId, runtime.attemptId, 'failed', {code: 'FIXTURE_RETRY'}, at)
+  assert.deepEqual(current().packages.map(row => row.state), ['failed', 'ready', 'blocked', 'blocked'])
+
+  journal.claim(fence, 'bot-0', workspace.taskId, at)
+  journal.finish(fence, 'bot-0', workspace.taskId, workspace.attemptId, 'succeeded', {summary: {verified: true}}, at)
+  assert.equal(current().state, 'failed')
+  assert.deepEqual(ready(), [])
+  const retry = journal.retry(fence, 'bot-0', runtime.taskId, 'retry-runtime', 'retry-runtime', at)
+  assert.equal(current().state, 'ready', 'a retry can reopen a plan within the same clock tick')
+  assert.notEqual(retry.attemptId, runtime.attemptId)
+  assert.notEqual(retry.operationId, runtime.operationId)
+  journal.claim(fence, 'bot-0', retry.taskId, at)
+  const reference = {
+    kind: 'cli-run', runId: 'remote-codex-fixture',
+    marker: {schemaVersion: 1, taskId: retry.taskId, attemptId: retry.attemptId, operationId: retry.operationId, targetHash: retry.input.targetHash},
+  }
+  journal.linkExecution(fence, 'bot-0', retry.taskId, retry.attemptId, reference, at)
+  journal.finish(fence, 'bot-0', retry.taskId, retry.attemptId, 'unknown', {}, at)
+  assert.equal(current().state, 'needs-reconciliation')
+  assert.deepEqual(ready(), [])
+
+  const verdict = {outcome: 'succeeded', referenceHash: taskHash(reference), evidenceHash: 'a'.repeat(64)}
+  const recovered = journal.reconcile(fence, 'bot-0', retry.taskId, retry.attemptId, 'observe-runtime', 'observe-runtime', verdict, next())
+  assert.equal(recovered.operationId, retry.operationId)
+  assert.equal(recovered.attempts.length, 2)
+  assert.deepEqual(ready(), [integration.taskId])
+  assert.equal(current().packages[1].attemptId, workspace.attemptId)
+  assert.equal(current().packages[2].attemptId, integration.attemptId)
+  assert.equal(current().packages[2].operationId, integration.operationId)
+  assert.equal(current().packages[3].state, 'blocked')
+
+  assert.equal(journal.reconcile(fence, 'bot-0', retry.taskId, retry.attemptId, 'observe-runtime', 'observe-runtime', verdict, next()).replayed, true)
+  assert.equal(journal.events('bot-0', integration.taskId).filter(row => row.kind === 'queued').length, 2)
+  journal.claim(fence, 'bot-0', integration.taskId, next())
+  journal.finish(fence, 'bot-0', integration.taskId, integration.attemptId, 'succeeded', {}, next())
+  assert.deepEqual(ready(), [report.taskId])
+  assert.equal(current().packages[3].attemptId, report.attemptId)
+  journal.claim(fence, 'bot-0', report.taskId, next())
+  journal.finish(fence, 'bot-0', report.taskId, report.attemptId, 'succeeded', {}, next())
+  assert.equal(current().state, 'succeeded')
+})
+
+test('a successful retry at the plan deadline does not queue an expired dependent', async t => {
+  const {journal, fence, next} = await seeded(t, {plans: 0})
+  const plan = planOf([pkg('execution'), pkg('verification', ['execution'])], 'expired-branch')
+  const deadline = next() + 100
+  const submitted = journal.submitPlan(fence, 'bot-0', 'expired-branch', plan, next(), preparedOf(plan, deadline))
+  const [execution, verification] = submitted.packages
+
+  journal.claim(fence, 'bot-0', execution.taskId, next())
+  journal.finish(fence, 'bot-0', execution.taskId, execution.attemptId, 'failed', {}, next())
+  const retry = journal.retry(fence, 'bot-0', execution.taskId, 'retry-expired-branch', 'retry-expired-branch', next())
+  journal.claim(fence, 'bot-0', retry.taskId, next())
+  journal.finish(fence, 'bot-0', retry.taskId, retry.attemptId, 'succeeded', {}, deadline)
+
+  assert.equal(journal.get('bot-0', verification.taskId).state, 'blocked')
+  assert.deepEqual(journal.ready(), [])
+  assert.equal(journal.events('bot-0', verification.taskId).filter(row => row.kind === 'queued').length, 1)
+})

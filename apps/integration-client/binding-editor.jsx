@@ -98,6 +98,9 @@ export function BotBindingEditor({ bot, record, accounts, dispatch, busy, hostSc
   if (mainRoutes) problems.push(...mainRouteProblems(mainRoutes, { defaultRoute: form.model, enabled: form.enabled, catalog, accounts }))
   const staleTools = tools.filter(tool => tool.stale)
   const hostModel = botModelStatus(bot, catalog?.models)
+  const committedRoute = routeOf(record?.settings?.model) || hostModel.selected
+  const committedModel = committedRoute ? findModel(catalog, committedRoute) : null
+  const replacingConnection = Boolean(savedRoute && savedRoute !== committedRoute)
   const budgetAttention = Boolean(form?.enabled && (!account?.enabled || problems.some(item => /预算|价格|Token|订阅|资金/.test(item))))
   const workspaceAttention = Boolean(form?.enabled && (!machine || !root))
   // Open missing prerequisites when they appear; completing the last field must
@@ -193,6 +196,7 @@ export function BotBindingEditor({ bot, record, accounts, dispatch, busy, hostSc
       {onOpenAi && <button type="button" className="bb-link" disabled={busy} onClick={onOpenAi}><UiIcon name="spark" size={15}/>管理 AI 提供方</button>}
       {bot?.main && <p className="bb-note" role="note"><strong>Main · 全权限主控</strong> 使用全部已接入模型路线与工具。</p>}
     </header>
+    {hostModel.setupPending && <p className="bb-note" role="status">首条问候在等待配置。请保存对话模型、资金范围和工作区。</p>}
     {record.status !== 'available' && record.settings?.enabled && <Blocked value={{ reason: record.blockedReason ?? '此 Bot 的执行绑定尚未就绪。', nextAction: record.nextAction }} />}
     <form className="bp-form bb-form" onSubmit={save}>
       <section className="bb-model-card" aria-label="Bot 模型设置">
@@ -202,6 +206,11 @@ export function BotBindingEditor({ bot, record, accounts, dispatch, busy, hostSc
             const selected = findModel(catalog, routeOf(choice)), modes = selected?.fundingModes
             edit({ provider: choice.provider, model: routeOf(choice), ...(modes && !modes.includes(form.fundingMode) ? { fundingMode: modes[0] } : {}) })
           }}/>
+        <dl className="bp-facts" aria-label="对话连接">
+          <div className="bp-value"><dt>已保存的对话驱动</dt><dd>{committedModel?.agentDriver ?? (committedModel ? '模型路线' : committedRoute ? '连接暂不可用' : '待配置')}</dd></div>
+          {committedModel?.providerName && <div className="bp-value"><dt>连接</dt><dd>{committedModel.providerName}</dd></div>}
+          {replacingConnection && <div className="bp-value"><dt>待保存的对话驱动</dt><dd>{model?.agentDriver ?? (model ? '模型路线' : '连接暂不可用')}</dd></div>}
+        </dl>
         <p className="bb-model-applied" data-model-different={hostModel.different ? '' : undefined} title={hostModel.title} role="status">{hostModel.appliedText}</p>
         {bot?.main && !mainRoutes && <button type="button" className="bb-link" disabled={Boolean(busy || working)}
           onClick={() => edit({ mainRoutes: startMainRoutes(form, model, account, record.settings?.funding) })}>配置多条模型路线</button>}

@@ -61,13 +61,21 @@ export async function readProductAttention({ runtime, journal, limit = 512 }, pa
 }
 
 /** The service checks the Bot's committed task/read grant and the task's owner first. */
-export function inspectProductTask({ service, journal, subject, taskId }) {
+export function inspectProductTask({ service, journal, subject, taskId, canOpenSession }) {
   const task = service.get(subject, { taskId })
   const history = journal.timeline(task.ownerBotId, task.taskId)
-  const attempts = task.attempts.map(row => ({ attemptId: row.id, number: row.number, state: row.state,
-    operationId: row.operation_id, startedAt: row.started_ms, finishedAt: row.finished_ms }))
+  const sessions = canOpenSession ? journal.botTurnSessions(task.ownerBotId, task.taskId) : null
+  const attempts = task.attempts.map(row => {
+    const sessionId = sessions?.get(row.id)
+    return { attemptId: row.id, number: row.number, state: row.state,
+      operationId: row.operation_id, startedAt: row.started_ms, finishedAt: row.finished_ms,
+      ...(sessionId && canOpenSession(sessionId) ? { sessionId } : {}) }
+  })
   const byId = new Map(attempts.map(row => [row.attemptId, row]))
-  return { task: projectProductTask(task), attempts, timeline: {
+  const acceptance = task.planId ? journal.planAcceptance(task.ownerBotId, task.taskId) : []
+  const dependencies = task.planId ? journal.planDependencies(task.ownerBotId, task.taskId) : []
+  return { task: projectProductTask(task), attempts,
+    ...(acceptance.length ? { acceptance } : {}), ...(dependencies.length ? { dependencies } : {}), timeline: {
     total: history.total, truncated: history.truncated,
     items: history.items.map(row => {
       const detail = JSON.parse(row.detail), attempt = byId.get(row.attempt_id)

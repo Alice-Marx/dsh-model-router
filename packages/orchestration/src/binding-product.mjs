@@ -15,7 +15,8 @@ export async function inspectProductBinding({ runtime, lifecycle, botSettings, f
   const grant=main?lifecycle.committedGrant?.(bot.id):null
   return { schemaVersion: 1, bot: { id: bot.id, name: bot.name, role: bot.role ?? '', model: bot.model ?? null,
     main, permissions: main ? 'full-control' : 'scoped',
-    appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null },
+    appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null,
+    ...(bot.kickoff && runtime.kickoffReady?.(bot) === false ? { setupPending: true } : {}) },
     record: grant?{...record,grant}:record, accounts: { status: 'available', items: fundingAccounts?.catalog() ?? [] },
     availableActions: ['binding.inspect', 'binding.save', 'funding.account.save'] }
 }

@@ -42,6 +42,12 @@ export function filterTasks(progress, { botId = '', status = 'all', query = '' }
       .some(value => typeof value === 'string' && value.toLocaleLowerCase().includes(text))))
 }
 
+export function taskEventLabel(event) {
+  if (event.kind === 'queued' && event.code === 'DEPENDENCIES_RESOLVED') return '依赖已满足，恢复排队'
+  if (event.kind === 'reconciled' && event.outcome === 'unknown') return '原收据仍待确认'
+  return TASK_EVENTS[event.kind] ?? '任务状态更新'
+}
+
 export const TASK_EVENTS = Object.freeze({
   queued: '任务已排队', dispatched: '开始执行', 'admission-prepared': '开始资金准入',
   'admission-reference-prepared': '执行引用已保存', 'financial-admission-committed': '资金准入已提交',

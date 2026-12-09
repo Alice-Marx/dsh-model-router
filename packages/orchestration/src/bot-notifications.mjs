@@ -25,7 +25,8 @@ const UNREAD_CAP = 512
 // One structured category per outcome, with a tone the panel can colour without
 // parsing any text. `reconcile` is the one that must never read as "stopped".
 const categorize = (kind, outcome) => {
-  if (kind === 'reconciled') return { category: 'reconciled', tone: 'ok' }
+  if (kind === 'reconciled') return ['succeeded', 'failed', 'cancelled'].includes(outcome)
+    ? { category: 'reconciled', tone: 'ok' } : { category: 'reconcile', tone: 'urgent' }
   if (kind === 'settled') {
     if (outcome === 'succeeded') return { category: 'succeeded', tone: 'ok' }
     if (outcome === 'cancelled') return { category: 'cancelled', tone: 'idle' }

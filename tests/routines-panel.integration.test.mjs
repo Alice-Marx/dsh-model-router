@@ -14,7 +14,7 @@ const require = createRequire(resolve('tests/fixtures/integration-host/package.j
 const parent = resolve('tmp/integration/routines-panel'); mkdirSync(parent, { recursive: true })
 const dir = mkdtempSync(join(parent, 'case-')), compiled = join(dir, 'panel.mjs')
 await build({ entryPoints: ['apps/integration-client/routines-panel.jsx'], outfile: compiled, bundle: true, platform: 'node', format: 'esm', external: ['react'] })
-const { RoutineCaptureControls } = await import(pathToFileURL(compiled))
+const { RoutineCaptureControls, RoutinesPanel } = await import(pathToFileURL(compiled))
 
 test('recording controls wait for ACK/release and save the demonstrated routine through the authenticated owner channel', async () => {
   const store = createBotRoutineStore({ dir: join(dir, 'store') }), recorder = createAcknowledgedRoutineRecorder()
@@ -85,6 +85,55 @@ test('recording controls retain the draft and show an unconfirmed save until a s
     await act(async () => button('重试保存').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
     assert.equal(calls, 2); assert.equal(releases, 1, 'retrying persistence does not repeat any desktop inputs or release')
     assert.equal(store.list('bot-a').length, 1); assert.match(container.textContent, /例行任务已保存/u)
+  } finally {
+    await act(async () => root.unmount()); dom.window.close()
+    for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value }
+  }
+})
+
+test('routine lists and late results stay with their original Bot', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' })
+  const keys = ['window', 'document', 'Element', 'HTMLElement', 'IS_REACT_ACT_ENVIRONMENT'], previous = Object.fromEntries(keys.map(key => [key, globalThis[key]]))
+  for (const key of keys) globalThis[key] = key === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[key]
+  const { createRoot } = await import('react-dom/client')
+  const container = document.getElementById('root'), root = createRoot(container)
+  let completeOld, readsA = 0
+  const launched = []
+  const item = name => ({ id: name, name, steps: 1 })
+  const dispatch = async (action, { botId }) => {
+    if (action === 'routine.history') return []
+    assert.equal(action, 'routine.list')
+    if (botId === 'bot-b') return [item('B 的例行任务')]
+    if (++readsA === 1) return [item('A 的初始记录')]
+    return new Promise(resolve => { completeOld = resolve })
+  }
+  try {
+    await act(async () => root.render(React.createElement(RoutinesPanel, {
+      snapshot: {
+        bots: [{ id: 'bot-a', name: 'A' }, { id: 'bot-b', name: 'B' }],
+        machines: { items: [{ id: 'desktop', roots: ['project-a', 'project-b'] }] },
+      },
+      dispatch(action, payload) {
+        if (action !== 'routine.run') return dispatch(action, payload)
+        launched.push(payload)
+        return { status: 'succeeded' }
+      },
+    })))
+    assert.match(container.textContent, /A 的初始记录/)
+    const refresh = [...container.querySelectorAll('button')].find(button => button.textContent === '刷新')
+    await act(async () => refresh.click())
+    const picker = container.querySelector('select')
+    await act(async () => { picker.value = 'bot-b'; picker.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+    assert.match(container.textContent, /B 的例行任务/)
+    assert.doesNotMatch(container.textContent, /A 的初始记录/)
+    await act(async () => completeOld([item('A 迟到的记录')]))
+    assert.match(container.textContent, /B 的例行任务/)
+    assert.doesNotMatch(container.textContent, /A 迟到的记录/)
+    const workspace = [...container.querySelectorAll('select')].find(select => select.parentElement.textContent.startsWith('工作区'))
+    await act(async () => { workspace.value = 'project-b'; workspace.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+    const run = [...container.querySelectorAll('button')].find(button => button.textContent === '在这台电脑运行')
+    await act(async () => run.click())
+    assert.deepEqual(launched, [{ botId: 'bot-b', routineId: 'B 的例行任务', machineId: 'desktop', rootId: 'project-b' }])
   } finally {
     await act(async () => root.unmount()); dom.window.close()
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value }

@@ -486,3 +486,24 @@ test('official tools: revoked readiness remains visible as a stale explicit gran
 const submitDisabled = container => Boolean(container.querySelector('form button[type=submit]')?.disabled)
 const byTextOf = (container, text) => [...container.querySelectorAll('button')].find(element => element.textContent.trim().includes(text))
 const fieldInput = (container, label) => [...container.querySelectorAll('.bb-field')].find(element => element.querySelector('span')?.textContent.trim() === label)?.querySelector('input')
+
+test('binding editor distinguishes the saved Agent from an unsaved replacement', async () => {
+  await withDom(async ({ container, render, pick }) => {
+    const api = fixture()
+    const modelCatalog = { ...catalog, models: catalog.models.map(model => ({
+      ...model,
+      ...(model.model === 'gpt-5' ? { agentDriver: 'Codex CLI', providerName: 'Codex work account' } : {}),
+      ...(model.model === 'claude-sonnet-4' ? { agentDriver: 'Claude Code' } : {}),
+    })) }
+    await render({ bot: { ...bot, setupPending: true }, record: readyRecord({ catalog: modelCatalog }), accounts: accountsReady, dispatch: api.dispatch, busy: false })
+    const connection = container.querySelector('[aria-label="对话连接"]')
+    assert.match(connection.textContent, /已保存的对话驱动Codex CLI连接Codex work account/)
+    assert.match(container.textContent, /首条问候在等待配置/)
+    await act(async () => container.querySelector('.bp-model-picker-trigger').click())
+    assert.match(document.querySelector('[data-model-choice="openai/gpt-5"]').textContent, /Codex CLI/)
+    await pick('anthropic/claude-sonnet-4')
+    assert.match(connection.textContent, /已保存的对话驱动Codex CLI/)
+    assert.match(connection.textContent, /待保存的对话驱动Claude Code/)
+    assert.deepEqual(api.calls, [])
+  })
+})

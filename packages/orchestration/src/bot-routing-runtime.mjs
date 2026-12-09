@@ -304,7 +304,10 @@ export function createBotTurnBackends({ ctx, runtime, directory, authority, Data
       })
       context.beforeRequest()
       context.signal.throwIfAborted()
-      const message = createUserMessage({ content: [{ type: 'text', text: `[Assigned workspace: machineId=${workspace.machineId}, rootId=${workspace.rootId}. Use your committed permissions for this task.]\n${context.input.task}` }], source: { kind: 'bot', form: 'relay', role: 'routed-task', exchangeId: reference.runId, senderName: 'Task router', routedTask: reference.marker } })
+      const acceptance = context.acceptance?.length
+        ? '\n\n验收标准。交付时逐项说明结果与证据。\n' + context.acceptance.map((item, index) => (index + 1) + '. ' + item).join('\n')
+        : ''
+      const message = createUserMessage({ content: [{ type: 'text', text: `[Assigned workspace: machineId=${workspace.machineId}, rootId=${workspace.rootId}. Use your committed permissions for this task.]\n${context.input.task}${acceptance}` }], source: { kind: 'bot', form: 'relay', role: 'routed-task', exchangeId: reference.runId, senderName: 'Task router', routedTask: reference.marker } })
       entry.dispatched = true
       agent.followup(message)
       await ctx.sessions.flush(agent.session)

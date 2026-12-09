@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { TASK_STATES } from './api.mjs'
 import { botAttentionSummary, remoteUncertain } from './bot-attention.mjs'
-import { filterTasks, progressNote, taskProgress, taskIdOf, taskKey, taskTitle, TASK_FILTERS, TASK_EVENTS } from './task-progress.mjs'
+import { filterTasks, progressNote, taskProgress, taskIdOf, taskKey, taskTitle, TASK_FILTERS, taskEventLabel } from './task-progress.mjs'
 import { UiIcon } from './ui-icons.jsx'
 import { taskBoard } from './workspace-model.mjs'
 
@@ -65,6 +65,7 @@ function TaskDetail({ task, inspect, busy, actions, dispatch, onClose, bot, open
   }, [key, task.updatedAt, inspect, actions.includes('task.inspect'), reload])
   const data = history?.task ?? task
   const requestedAttempt = focusAttemptId && history?.attempts.find(item=>item.attemptId===focusAttemptId)
+  const executionAttempt = focusAttemptId ? requestedAttempt : history?.attempts.find(item => item.attemptId === data.attemptId)
   const missingAttempt = Boolean(history && focusAttemptId && !requestedAttempt)
   const historical = Boolean(focusAttemptId && focusAttemptId!==data.attemptId)
   const readOnlyDetail = Boolean(task.unloaded && !history || focusAttemptId && (!history || historical || missingAttempt))
@@ -72,7 +73,8 @@ function TaskDetail({ task, inspect, busy, actions, dispatch, onClose, bot, open
   return <article className="bp-card bp-task-detail" aria-label="任务详情" ref={ref} tabIndex={-1}>
     <div className="bp-card-title"><div><h2>任务详情</h2><p>{taskTitle(data)}</p></div><button type="button" onClick={onClose}>关闭</button></div>
     <div className="bp-actions"><Tag>{TASK_STATES[data.state] ?? data.state}</Tag><span>{bot?.name ?? task.botId ?? '未取得归属'}</span>
-      {bot?.sessionId && openSession && <button type="button" onClick={() => openSession(bot.sessionId)}>打开 Bot 私聊</button>}
+      {executionAttempt?.sessionId && openSession && <button type="button" onClick={() => openSession(executionAttempt.sessionId)}>打开执行会话</button>}
+      {bot?.sessionId && openSession && bot.sessionId !== executionAttempt?.sessionId && <button type="button" onClick={() => openSession(bot.sessionId)}>打开 Bot 私聊</button>}
       {!readOnlyDetail && <TaskActions row={data} actions={actions} dispatch={dispatch} busy={busy} />}</div>
     {task.unloaded && <p className="bp-muted">原任务未包含在当前列表，详情通过原 Bot 与 Task 编号单独读取。</p>}
     {missingAttempt && <p role="alert" className="bp-blocked">未找到所选的原执行尝试。请在原 Bot 会话核对执行记录。</p>}
@@ -81,6 +83,14 @@ function TaskDetail({ task, inspect, busy, actions, dispatch, onClose, bot, open
       <p>开始 {date(requestedAttempt.startedAt)} · 结束 {date(requestedAttempt.finishedAt)}</p><small className="bp-code">{requestedAttempt.attemptId} · {requestedAttempt.operationId}</small></section>}
     <RemoteNotice row={data} />
     <dl className="bp-facts"><Value label="创建">{date(data.createdAt)}</Value><Value label="最近更新">{date(data.updatedAt)}</Value><Value label="期限">{date(data.deadlineAt)}</Value>{data.attribution?.label && <Value label="执行进度">{data.attribution.label}</Value>}</dl>
+    {Array.isArray(history?.dependencies) && history.dependencies.length > 0 && <section aria-label="前置工作包">
+      <h3>前置工作包</h3><ul className="bp-checklist">{history.dependencies.map(dependency => <li key={dependency.id}>
+        <span>{dependency.id}</span><Tag>{TASK_STATES[dependency.state] ?? dependency.state}</Tag>
+      </li>)}</ul>
+    </section>}
+    {Array.isArray(history?.acceptance) && history.acceptance.length > 0 && <section aria-label="工作包验收标准">
+      <h3>验收标准</h3><ol className="bp-checklist">{history.acceptance.map((criterion, index) => <li key={index}>{criterion}</li>)}</ol>
+    </section>}
     <h3>任务时间线</h3>
     {loading && <p role="status" className="bp-muted">正在读取原任务日志…</p>}
     {failure && <p role="alert" className="bp-error">{failure}</p>}
@@ -89,7 +99,7 @@ function TaskDetail({ task, inspect, busy, actions, dispatch, onClose, bot, open
     {history && <>
       <p className="bp-muted">{history.attempts.length} 次执行尝试 · {history.timeline.total} 条日志{history.timeline.truncated ? `，显示最近 ${history.timeline.items.length} 条` : ''}。停止请求需等待原操作确认。</p>
       <ol className="bp-task-timeline">{history.timeline.items.map(event => <li key={event.seq} data-focused-attempt={focusAttemptId&&event.attemptId===focusAttemptId?'':undefined}>
-        <span className="bp-timeline-dot" aria-hidden="true" /><div><strong>{TASK_EVENTS[event.kind] ?? '任务状态更新'}</strong>
+        <span className="bp-timeline-dot" aria-hidden="true" /><div><strong>{taskEventLabel(event)}</strong>
           <small><time>{date(event.at)}</time>{event.attemptNumber != null ? ` · 第 ${event.attemptNumber} 次尝试` : ''}{event.outcome ? ` · ${TASK_STATES[event.outcome] ?? (event.outcome === 'unknown' ? '结果未知' : event.outcome)}` : ''}</small>
           {event.code && <small className="bp-code">{event.code}</small>}</div>
       </li>)}</ol>

@@ -14,7 +14,7 @@ import { mkdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { randomUUID, createHash } from 'node:crypto'
 import { normalizeConversationEngines, mountConversationEngines, validateConversationCredential } from '../../bot-engines/src/host-registrations.mjs'
-import { CLI_CHAT_DRIVERS } from '../../bot-engines/src/cli-driver-specs.mjs'
+import { CLI_CHAT_DRIVERS, cliDriver } from '../../bot-engines/src/cli-driver-specs.mjs'
 import { normalizeCliCredential, importCliAccount, cliCredentialTemplate } from '../../bot-engines/src/cli-credentials.mjs'
 import { inspectCliEntry } from '../../bot-engines/src/cli-entry.mjs'
 import { openCliProviders } from './cli-providers.mjs'
@@ -702,6 +702,8 @@ export function startBotProduct(ctx, options = {}) {
       if (native) { model.label = `${native.name} · 原生聊天 · ${model.model}`; model.providerName = native.name; model.source = 'plugin'; model.fundingModes = [native.driver === 'deepseekAgent' ? 'api' : 'subscription'] }
       const profile = engineProfiles.find(item => item.provider === model.provider && item.model === model.model)
       if (profile) { model.label = `${profile.name} · 仅文字 · ${model.model}`; model.fundingModes = [profile.driver === 'deepseekAgent' ? 'api' : 'subscription'] }
+      const driver = cliDriver(native?.driver ?? profile?.driver)
+      if (driver) model.agentDriver = driver.name
     }
     const localMachineId = machineId.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 100) || 'local-host'
     // A CLI identity is only offered once the host verified it against the
@@ -1569,7 +1571,13 @@ export function startBotProduct(ctx, options = {}) {
             // action here names its caller class instead of inheriting the default,
             // so a change at the authorization seam cannot quietly hand a non-owner
             // the ability to cancel, retry or reconcile somebody's work.
-            'task.inspect': ownerOnly(payload => inspectProductTask({ service: taskService, journal, subject: taskOwner(payload), taskId: payload?.taskId })),
+            'task.inspect': ownerOnly(payload => {
+              const subject = taskOwner(payload)
+              const canOpenSession = sessionId => {
+                try { return directory.forSession(sessionId) === subject } catch { return false }
+              }
+              return inspectProductTask({ service: taskService, journal, subject, taskId: payload?.taskId, canOpenSession })
+            }),
             // Bot routing turns a preview into a real package: the decision names the Bot, the
             // worker binding is committed first, and only then is the plan submitted. A failure in
             // either step leaves no half-dispatched task behind.
