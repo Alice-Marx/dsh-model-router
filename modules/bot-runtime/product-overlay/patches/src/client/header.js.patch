@@ -12,7 +12,7 @@
    const goal = room?.goal
    const goalCompose = useUi(state => state.goalCompose === sessionId)
    const goalOpen = useUi(state => state.goalOpen === sessionId)
-@@ -116,7 +121,7 @@
+@@ -116,17 +121,18 @@
    }, [showGoal])
    const pill = h('button', {
      type: 'button', className: 'bt-pill', 'aria-expanded': away ? undefined : detailsOpen, 'data-memory': memoryNotice ? 'updated' : undefined,
@@ -21,7 +21,11 @@
      title: away ? name : undefined,
      onClick: () => (away ? selectView('chat') : memoryNotice ? actions.openMemory(changed) : actions.toggleDetails(sessionId)),
    },
-@@ -127,6 +132,7 @@
+-    bot ? h(BotAvatar, { bot, size: 24, state: botState(running, doing, roster.questions?.[currentPart(bot)] !== undefined), badge: false })
++    bot ? h(BotAvatar, { bot, size: 24, state: botState(running, doing, roster.questions?.[currentPart(bot)] !== undefined), badge: false, gaze: 'page' })
+       : room ? h(RoomAvatar, { room, roster, size: 24 }) : null,
+     goalShown
+       ? h('span', { className: 'bt-pill-swap' },
          h('span', { className: 'bt-pill-goal' }, h('span', { className: 'bt-pill-ico', 'aria-hidden': true }, h(GoalIcon)), h('span', { className: 'bt-pill-title' }, view.title)),
          h('span', { className: 'bt-pill-name' }, name))
        : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : bot?.name ?? room?.name ?? (title || t('New chat'))),

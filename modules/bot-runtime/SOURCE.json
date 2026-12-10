@@ -358,8 +358,8 @@
     {
       "path": "vendor/ds-bot/client.js",
       "sourcePath": "ds-bot/client.js",
-      "sha256": "c3321f289fc03c448d6041821e2fc2d3a123115ab2eac797561e54033b596450",
-      "gitBlob": "d10b276e5cf1907b2136ce8c4ef587f5662fdc12",
+      "sha256": "d223a0e85762dd9aebe8bfcdb612cc1e9eb80523be59f99ed2ccd33fde5ad84e",
+      "gitBlob": "1f9b5c76910ac27ed806026de0ba37769006b04e",
       "origin": "generated"
     },
     {
@@ -729,8 +729,8 @@
     {
       "path": "vendor/ds-bot/src/client/bot-settings.js",
       "sourcePath": "ds-bot/src/client/bot-settings.js",
-      "sha256": "f42b935c6c6aaa2edb4f5f98747c57a43d1a91bef98ea36a6f11ab43216af7a1",
-      "gitBlob": "5366a4fe9eb6f281cc917948cd7c8aae043c557e",
+      "sha256": "5d613986f49063b767c1353b9993046002c1c8a9a33e7659405704cc03dd0664",
+      "gitBlob": "4d159edaa6789044e3e5a83fa02d7f35fd1e953d",
       "origin": "overlay"
     },
     {
@@ -953,8 +953,8 @@
     {
       "path": "vendor/ds-bot/src/client/header.js",
       "sourcePath": "ds-bot/src/client/header.js",
-      "sha256": "f351d5146259fb1bb5d37054515d8af7d810244fe7629fef948f675c4fb59657",
-      "gitBlob": "b8fecbd814f35e3b248ec21b790f39ec817174b0",
+      "sha256": "a895e572d89ce0aa206ec53b1938aca4a2d2f0b6bb375e92e036572354427d22",
+      "gitBlob": "ece860977db5ce0fe573789a5d179d927d1f5fd2",
       "origin": "overlay"
     },
     {
@@ -1009,8 +1009,8 @@
     {
       "path": "vendor/ds-bot/src/client/mark.js",
       "sourcePath": "ds-bot/src/client/mark.js",
-      "sha256": "5c74097849dbd1db1851a0b20841cd9b8ced16de52b04c881c9d9ac56f2b5902",
-      "gitBlob": "86974e47c7250831c6da8b420e26559ce02772f2",
+      "sha256": "1f2ae7732ed677b7d4da771961444a4863285eaef13bbfbb2dd0be5cd1ee35fa",
+      "gitBlob": "46b6659d9ba2962b61a02a26c707eca5b587a2ba",
       "origin": "overlay"
     },
     {
@@ -1051,8 +1051,8 @@
     {
       "path": "vendor/ds-bot/src/client/model-portrait-art.js",
       "sourcePath": "ds-bot/src/client/model-portrait-art.js",
-      "sha256": "b160d1c63d07fecbed1f27b3c7f0698dc38ede12b406d915a193a7109497ea09",
-      "gitBlob": "15a06bc949b28326d244dd3d4dfb1f617b6dd15f",
+      "sha256": "a63becb5541b1c26b66b90b03ae8bc1fe8632642f6bf69af3794797040a96785",
+      "gitBlob": "49323448b912d4d2dcbf3760b0f39265c2431029",
       "origin": "overlay"
     },
     {
@@ -1065,8 +1065,8 @@
     {
       "path": "vendor/ds-bot/src/client/model-portrait.js",
       "sourcePath": "ds-bot/src/client/model-portrait.js",
-      "sha256": "764e83e38d00c3947b5a94c2d5eda143a18c1a881fa3923d0cf526536eb5226b",
-      "gitBlob": "c4d7a8ac11269948e5900f8624926894ab524346",
+      "sha256": "ccc83778c5177c2cc083420384d2c40961c544ac5f436f3142d1fbe8689dae5a",
+      "gitBlob": "42807d594becae739c855d5dcf58a8650f28fda7",
       "origin": "overlay"
     },
     {
@@ -1198,8 +1198,8 @@
     {
       "path": "vendor/ds-bot/src/client/sidebar.js",
       "sourcePath": "ds-bot/src/client/sidebar.js",
-      "sha256": "ccf4bc78f2bde177a36bd05574bc27014118f9c600cb8232237fcd8b1ccff0d6",
-      "gitBlob": "9325f20e3dde79429efa2c51266478cc8f127a54",
+      "sha256": "2de82e87888068e1ef95ca549c6a26a4b22a5ff088d5928f921d108648eb7b31",
+      "gitBlob": "2a2c4a4452f805e19483c10dc6b6c09545633c66",
       "origin": "overlay"
     },
     {

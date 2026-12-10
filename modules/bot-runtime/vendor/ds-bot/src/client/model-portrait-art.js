@@ -33,14 +33,19 @@ function paintTriangle(ctx, source, { a, b, c, inv }) {
 function portraitMesh(rig, compact) {
   const center = rig.eyes.reduce((total, [left, , right]) => total + (left + right) / 4, 0)
   const neck = rig.neck ?? (rig.eyes[0][3] + rig.eyes[1][3]) / 2 + 39
-  const columns = compact ? [0, 24, 128, 232, size] : [0, 20, 74, 128, 182, 236, size]
+  const eyeLine = rig.eyes.reduce((total, [, top, , bottom]) => total + (top + bottom) / 4, 0)
+  const pitchPivot = eyeLine - 12
+  const columns = compact ? [0, 24, 64, 128, 192, 232, size] : [0, 20, 52, 84, 128, 172, 204, 236, size]
   const rows = [0, 15, 59, 103, neck - 32, neck - 14, neck + 9, neck + 30, 239, size]
   const grid = rows.map(v => columns.map(u => {
     const edge = smooth(Math.min(u, v, size - u, size - v) / 18)
     const side = smooth((Math.abs(u - center) - 36) / 58)
     // Around the jaw, the head gradually yields to the shoulders and outer hair.
     const head = (1 - smooth((v - neck + 26 + side * 14) / 58)) * edge
-    return { u, v, x: u, y: v, dx: u - center, head, headY: v - neck, torso: edge, torsoY: v - 231 }
+    const dx = u - center, faceY = v - pitchPivot
+    // Give the face more depth than the surrounding hair and hold the frame at its edges.
+    const depth = 38 * smooth(1 - Math.hypot(dx / 102, faceY / 110))
+    return { u, v, x: u, y: v, dx, faceY, depth, head, headY: v - neck, torso: edge, torsoY: v - 231 }
   }))
   const triangles = []
   for (let row = 1; row < rows.length; row++) {
@@ -55,14 +60,15 @@ function portraitMesh(rig, compact) {
 
 const angle = degrees => degrees * Math.PI / 180
 
-// Keep the raster intact while the head turns around the neck and the chest
-// turns around a lower pivot. Both tracks share the same vertices at the join.
+// Project the curved portrait surface, then layer the neck and chest gestures
+// onto the same mesh so the face, hair and shoulders stay attached.
 export function makePortraitArt(canvas, image, eyes, rig, compact) {
   const mesh = portraitMesh(rig, compact)
   let ctx, composite
-  return (head, torso) => {
-    const [hx, hy, hr] = head, [tx, ty, tr] = torso
-    if ((!hx && !hy && !hr && !tx && !ty && !tr) || image.naturalWidth !== size || image.naturalHeight !== size) {
+  return (head, torso, turn) => {
+    const [hx, hy, hr] = head, [tx, ty, tr] = torso, [yaw, pitch] = turn
+    if ((!hx && !hy && !hr && !tx && !ty && !tr && !yaw && !pitch) ||
+        image.naturalWidth !== size || image.naturalHeight !== size) {
       canvas.hidden = true
       return
     }
@@ -83,10 +89,14 @@ export function makePortraitArt(canvas, image, eyes, rig, compact) {
     }
     const hSin = Math.sin(angle(hr)), hCos = Math.cos(angle(hr)) - 1
     const tSin = Math.sin(angle(tr)), tCos = Math.cos(angle(tr)) - 1
+    const yawSin = Math.sin(angle(yaw)), yawCos = Math.cos(angle(yaw))
+    const pitchSin = Math.sin(angle(pitch)), pitchCos = Math.cos(angle(pitch))
     for (const vertex of mesh.points) {
-      const { u, v, dx, head, headY, torso, torsoY } = vertex
-      vertex.x = u + head * (hx + dx * hCos - headY * hSin) + torso * (tx + dx * tCos - torsoY * tSin)
-      vertex.y = v + head * (hy + dx * hSin + headY * hCos) + torso * (ty + dx * tSin + torsoY * tCos)
+      const { u, v, dx, faceY, depth, head, headY, torso, torsoY } = vertex
+      const turnX = dx * (yawCos - 1) + depth * yawSin
+      const turnY = faceY * (pitchCos - 1) + (depth * yawCos - dx * yawSin) * pitchSin
+      vertex.x = u + head * (turnX + hx + dx * hCos - headY * hSin) + torso * (tx + dx * tCos - torsoY * tSin)
+      vertex.y = v + head * (turnY + hy + dx * hSin + headY * hCos) + torso * (ty + dx * tSin + torsoY * tCos)
     }
     ctx.drawImage(source, 0, 0)
     for (const tri of mesh.triangles) paintTriangle(ctx, source, tri)

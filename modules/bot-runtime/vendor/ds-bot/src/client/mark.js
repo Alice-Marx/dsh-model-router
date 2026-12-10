@@ -61,7 +61,7 @@ export function BotMark({ bot, look: given, size = 36, state = 'idle', live = fa
   const image = look.image && look.image !== broken ? look.image : undefined
   const portrait = live && image ? modelAvatarOf(image) : undefined
   const markState = STATES.includes(state) ? state : 'idle'
-  useGaze(ref, gaze && !portrait)
+  useGaze(ref, gaze === true && !portrait)
   const common = {
     ref,
     className: poked ? 'bt-mark bt-mark-poke' : 'bt-mark',
@@ -69,7 +69,7 @@ export function BotMark({ bot, look: given, size = 36, state = 'idle', live = fa
     'data-state': markState,
     'data-live': live ? '' : undefined,
     'data-fidget': live ? FIDGETS[fnv1a(`${bot?.id ?? ''}:fidget`) % FIDGETS.length] : undefined,
-    'data-gaze': gaze ? '' : undefined,
+    'data-gaze': gaze === true ? '' : undefined,
     'data-poke': pokeable ? '' : undefined,
     style: { width: size, height: size, ...(live ? { '--bt-delay': `${-(fnv1a(String(bot?.id ?? '')) % 5000) / 1000}s`, '--bt-fidget-delay': `${-(fnv1a(`${bot?.id ?? ''}:when`) % 9000) / 1000}s` } : {}) },
     role: label ? 'img' : undefined,

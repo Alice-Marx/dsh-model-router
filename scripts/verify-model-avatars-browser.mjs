@@ -93,10 +93,11 @@ const checkGaze = async (form, id) => {
     return root?.hasAttribute('data-portrait-breathing') && root.querySelector('img').naturalWidth === 256 &&
       !root.querySelector('.bt-portrait-art').hidden
   }, selector)
-  const { width, height } = await avatar.boundingBox()
+  const { x, y, height } = await avatar.boundingBox()
   const shifts = []
   for (const direction of [-1, 1]) {
-    await avatar.hover({ position: { x: Math.round(width * (.5 + direction * .36)), y: Math.floor(height * .5) } })
+    // Track pointer movement over the page, beyond the portrait itself.
+    await page.mouse.move(direction < 0 ? x - 72 : x + 160, y + height / 2)
     const sample = await page.waitForFunction(({ selector, eyes, direction }) => {
       const node = document.querySelector(selector)
       const canvas = node?.querySelector('.bt-portrait-eyes')
@@ -124,12 +125,27 @@ const checkGaze = async (form, id) => {
         }
         return best.shift
       })
-      return measured.every(pixels => pixels * direction >= 2) && measured
+      const art = node.querySelector('.bt-portrait-art')
+      if (art.hidden || !measured.every(pixels => pixels * direction >= 2)) return false
+      const side = art.getContext('2d').getImageData(0, 0, art.width, art.height).data
+      const front = source.getImageData(0, 0, art.width, art.height).data
+      let head = { shift: 0, error: Infinity }
+      for (let shift = -16; shift <= 16; shift++) {
+        let error = 0
+        for (let y = 86; y < 174; y += 2) {
+          for (let x = 112; x < 148; x += 2) {
+            const before = (y * art.width + x - shift) * 4, after = (y * art.width + x) * 4
+            for (let c = 0; c < 3; c++) error += (front[before + c] - side[after + c]) ** 2
+          }
+        }
+        if (error < head.error) head = { shift, error }
+      }
+      return head.shift * direction >= 6 && { eyes: measured, head: head.shift }
     }, { selector, eyes: PORTRAIT_RIGS[id].eyes, direction }, { polling: 'raf', timeout: 2000 })
     shifts.push(await sample.jsonValue())
     await sample.dispose()
   }
-  await page.mouse.move(1, 1)
+  await page.locator('html').dispatchEvent('pointerleave')
   await page.waitForFunction(selector => {
     const node = document.querySelector(selector)
     return node?.querySelector('.bt-portrait-eyes').hidden
@@ -142,6 +158,10 @@ const checkMotion = async (form, id) => {
   await avatar.waitFor()
   await page.waitForFunction(selector => document.querySelector(selector)?.hasAttribute('data-portrait-motion'), selector)
   await page.waitForFunction(selector => document.querySelector(selector + ' img')?.naturalWidth === 256, selector)
+  // Center the pointer before taking the first gesture frame.
+  await avatar.hover()
+  await page.waitForFunction(selector => document.querySelector(selector)?.querySelector('.bt-portrait-eyes').hidden,
+    selector, { timeout: 2500 })
   const sample = await avatar.evaluateHandle((node, eyes) => ({ ready: new Promise(resolve => {
     const eyelids = node.querySelector('.bt-portrait-eyes')
     const art = node.querySelector('.bt-portrait-art')
@@ -252,7 +272,7 @@ try {
   const gazePixels = await checkGaze(form, 'deepseek')
   await checkMotion(form, 'deepseek')
   await checkReducedMotion(form, 'deepseek')
-  checks.push('the preview has a breathing cycle, both eyes track the pointer in either direction and recenter, and reduced motion stops the breathing, gesture and blink')
+  checks.push('both eyes and the projected face follow the pointer to either side of the preview, recenter on window exit, and stay still with reduced motion')
   await capture('create-avatars-light')
   await form.getByRole('tab', { name: 'Bot', exact: true }).click()
   await form.locator('.bt-shape').first().click()
@@ -273,6 +293,19 @@ try {
   assert.deepEqual((await bots()).map(({ id, avatar }) => ({ id, avatar })), beforeDraft, 'cancelling creates no Bot and changes no existing avatar')
   await openCreate(); form = page.locator('.bt-create')
   await createPortraitBot(form, 'Portrait Creation Check', 'rwkv')
+  const row = page.locator('.bt-row').filter({ hasText: 'Portrait Creation Check' }).first()
+  const rowPortrait = row.locator('.bt-model-portrait[data-portrait="rwkv"]')
+  await rowPortrait.waitFor()
+  await row.getByText('Portrait Creation Check', { exact: true }).hover()
+  await rowPortrait.locator('.bt-portrait-eyes').waitFor({ state: 'visible' })
+  await page.locator('.bt-pill').hover()
+  await rowPortrait.locator('.bt-portrait-eyes').waitFor({ state: 'hidden' })
+  const headerPortrait = page.locator('.bt-pill .bt-model-portrait[data-portrait="rwkv"]')
+  await headerPortrait.waitFor()
+  const header = await headerPortrait.boundingBox()
+  await page.mouse.move(header.x + 90, header.y + header.height / 2)
+  await headerPortrait.locator('.bt-portrait-eyes').waitFor({ state: 'visible' })
+  checks.push('the sidebar portrait tracks across its Bot row and recenters on leave; the chat header tracks outside the avatar')
   checks.push('the actual New Chat → Create Bot form immediately lists all 19 presets; browsing/cancelling has no Host side effects, and Create persists the selected portrait')
   await openEditor()
   await page.getByRole('tab', { name: '模型角色', exact: true }).click()

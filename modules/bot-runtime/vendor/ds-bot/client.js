@@ -2492,13 +2492,17 @@ function paintTriangle(ctx, source, { a, b, c, inv }) {
 function portraitMesh(rig, compact2) {
   const center = rig.eyes.reduce((total, [left, , right]) => total + (left + right) / 4, 0);
   const neck = rig.neck ?? (rig.eyes[0][3] + rig.eyes[1][3]) / 2 + 39;
-  const columns2 = compact2 ? [0, 24, 128, 232, size] : [0, 20, 74, 128, 182, 236, size];
+  const eyeLine = rig.eyes.reduce((total, [, top, , bottom]) => total + (top + bottom) / 4, 0);
+  const pitchPivot = eyeLine - 12;
+  const columns2 = compact2 ? [0, 24, 64, 128, 192, 232, size] : [0, 20, 52, 84, 128, 172, 204, 236, size];
   const rows2 = [0, 15, 59, 103, neck - 32, neck - 14, neck + 9, neck + 30, 239, size];
   const grid = rows2.map((v) => columns2.map((u) => {
     const edge = smooth(Math.min(u, v, size - u, size - v) / 18);
     const side = smooth((Math.abs(u - center) - 36) / 58);
     const head = (1 - smooth((v - neck + 26 + side * 14) / 58)) * edge;
-    return { u, v, x: u, y: v, dx: u - center, head, headY: v - neck, torso: edge, torsoY: v - 231 };
+    const dx = u - center, faceY = v - pitchPivot;
+    const depth = 38 * smooth(1 - Math.hypot(dx / 102, faceY / 110));
+    return { u, v, x: u, y: v, dx, faceY, depth, head, headY: v - neck, torso: edge, torsoY: v - 231 };
   }));
   const triangles = [];
   for (let row = 1; row < rows2.length; row++) {
@@ -2514,9 +2518,9 @@ var angle = (degrees) => degrees * Math.PI / 180;
 function makePortraitArt(canvas, image, eyes, rig, compact2) {
   const mesh = portraitMesh(rig, compact2);
   let ctx, composite;
-  return (head, torso) => {
-    const [hx, hy, hr] = head, [tx, ty, tr] = torso;
-    if (!hx && !hy && !hr && !tx && !ty && !tr || image.naturalWidth !== size || image.naturalHeight !== size) {
+  return (head, torso, turn) => {
+    const [hx, hy, hr] = head, [tx, ty, tr] = torso, [yaw, pitch] = turn;
+    if (!hx && !hy && !hr && !tx && !ty && !tr && !yaw && !pitch || image.naturalWidth !== size || image.naturalHeight !== size) {
       canvas.hidden = true;
       return;
     }
@@ -2537,10 +2541,14 @@ function makePortraitArt(canvas, image, eyes, rig, compact2) {
     }
     const hSin = Math.sin(angle(hr)), hCos = Math.cos(angle(hr)) - 1;
     const tSin = Math.sin(angle(tr)), tCos = Math.cos(angle(tr)) - 1;
+    const yawSin = Math.sin(angle(yaw)), yawCos = Math.cos(angle(yaw));
+    const pitchSin = Math.sin(angle(pitch)), pitchCos = Math.cos(angle(pitch));
     for (const vertex of mesh.points) {
-      const { u, v, dx, head: head2, headY, torso: torso2, torsoY } = vertex;
-      vertex.x = u + head2 * (hx + dx * hCos - headY * hSin) + torso2 * (tx + dx * tCos - torsoY * tSin);
-      vertex.y = v + head2 * (hy + dx * hSin + headY * hCos) + torso2 * (ty + dx * tSin + torsoY * tCos);
+      const { u, v, dx, faceY, depth, head: head2, headY, torso: torso2, torsoY } = vertex;
+      const turnX = dx * (yawCos - 1) + depth * yawSin;
+      const turnY = faceY * (pitchCos - 1) + (depth * yawCos - dx * yawSin) * pitchSin;
+      vertex.x = u + head2 * (turnX + hx + dx * hCos - headY * hSin) + torso2 * (tx + dx * tCos - torsoY * tSin);
+      vertex.y = v + head2 * (turnY + hy + dx * hSin + headY * hCos) + torso2 * (ty + dx * tSin + torsoY * tCos);
     }
     ctx.drawImage(source, 0, 0);
     for (const tri of mesh.triangles) paintTriangle(ctx, source, tri);
@@ -2701,6 +2709,41 @@ var smooth2 = (value) => value * value * (3 - 2 * value);
 var zero = [0, 0, 0];
 var origin = [0, ...zero];
 var end = [1, ...zero];
+function watchPointer(node, mode, point) {
+  const scope = mode === "hover" ? node.closest("[data-bot-gaze-zone]") ?? node : window;
+  const leaveTarget = scope === window ? document.documentElement : scope;
+  const events = new AbortController();
+  const options = { passive: true, signal: events.signal };
+  let frame, clientX, clientY;
+  const clear = () => {
+    if (frame !== void 0) cancelAnimationFrame(frame);
+    frame = void 0;
+    point();
+  };
+  const onMove = (event) => {
+    if (event.pointerType === "touch") return;
+    clientX = event.clientX;
+    clientY = event.clientY;
+    if (frame !== void 0) return;
+    frame = requestAnimationFrame(() => {
+      frame = void 0;
+      const box = node.getBoundingClientRect();
+      const reach = Math.max(24, box.width / 2);
+      const x = (clientX - box.left - box.width / 2) / reach;
+      const y = (clientY - box.top - box.height / 2) / reach;
+      const radius = Math.max(1, Math.hypot(x, y));
+      point([x / radius, y / radius]);
+    });
+  };
+  scope.addEventListener("pointermove", onMove, options);
+  scope.addEventListener("pointercancel", clear, options);
+  leaveTarget.addEventListener("pointerleave", clear, options);
+  if (scope === window) window.addEventListener("blur", clear, options);
+  return () => {
+    events.abort();
+    clear();
+  };
+}
 function cueAt(points, progress) {
   if (!points || progress <= 0 || progress >= 1) return zero;
   const next = points.findIndex(([offset]) => offset >= progress);
@@ -2734,7 +2777,7 @@ function spring() {
 var blinkAt = (progress) => smooth2(unit2(Math.min(progress / 0.34, (1 - progress) / 0.62)));
 function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, compact: compact2, expressive }) {
   const paintArt = makePortraitArt(art, image, canvas, rig, compact2);
-  const head = spring(), torso = spring(), eyes = spring();
+  const head = spring(), torso = spring(), eyes = spring(), turn = spring();
   const breath = expressive && !compact2;
   let painter, frame, lastFrame, lastPaint, cue, blinkStart, pointer, wasBusy;
   let base = states.idle, direction = 1;
@@ -2750,15 +2793,16 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
     const [hx, hy, hr] = cueAt(cue?.clip.head, progress);
     const [tx, ty, tr] = cueAt(cue?.clip.head, (progress - 0.08) / 1.12);
     const movingHead = head.step([
-      (bx * direction + hx * side + px * 1.15) * strength,
-      (by + hy + py * 1.65) * strength,
-      (br * direction + hr * side + px * 1.8) * strength
+      (bx * direction + hx * side) * strength,
+      (by + hy) * strength,
+      (br * direction + hr * side + px * 0.7) * strength
     ], dt, 22 / pace);
     const movingTorso = torso.step([
       (bx * direction + tx * side + px * 0.63) * strength * 0.37,
       (by + ty) * strength * 0.6 + py * 0.3,
       (br * direction + tr * side + px * 1.2) * strength * 0.39
     ], dt, 12 / pace);
+    const movingTurn = turn.step([px * 18 * strength, py * 13 * strength, 0], dt, 13 / pace);
     let movingEyes = false;
     if (expressive) {
       const [ex, ey, lid] = base.eyes ?? zero;
@@ -2773,7 +2817,7 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
     const blinkOffset = cue?.clip.blink;
     const cueBlink = blinkOffset === void 0 ? Infinity : (time - cue.start - cue.duration * blinkOffset) / blinkDuration;
     const idleBlink = blinkStart === void 0 ? Infinity : (time - blinkStart) / blinkDuration;
-    const busy = !!cue || blinkStart !== void 0 || movingHead || movingTorso || movingEyes;
+    const busy = !!cue || blinkStart !== void 0 || movingHead || movingTorso || movingEyes || movingTurn;
     if (busy || wasBusy || lastPaint === void 0 || breath && time - lastPaint >= 32) {
       const [x, y, lid] = eyes.value;
       const left = expressive ? Math.max(lid, blinkAt(idleBlink), blinkAt(cueBlink)) : 0;
@@ -2782,7 +2826,7 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
       painter?.(x, y, left, right);
       const inhale = breath ? Math.sin(time / (720 * pace) + phase * 2 * Math.PI) : 0;
       const [a, b, c] = head.value, [d, e, f] = torso.value;
-      paintArt([a, b - inhale * 0.09, c], [d, e + inhale * 0.85, f + inhale * 0.12]);
+      paintArt([a, b - inhale * 0.09, c], [d, e + inhale * 0.85, f + inhale * 0.12], turn.value);
       lastPaint = time;
     }
     wasBusy = busy;
@@ -2832,8 +2876,8 @@ function ModelPortrait({ entry, botId, state, size: size2, gaze, pokeable, onErr
   const [visible, setVisible] = (0, import_react.useState)(false);
   (0, import_react.useEffect)(() => watchViewport(root.current, setVisible), []);
   const active = visible && setting !== "off";
-  const canInteract = active && setting !== "quiet";
   const rig = PORTRAIT_RIGS[entry.id];
+  const canInteract = active && !!rig && setting !== "quiet";
   const compact2 = size2 <= 44;
   const strength = (compact2 ? 0.82 : 1) * (setting === "quiet" ? 0.58 : 1);
   const phase = fnv1a(`${botId}:${entry.id}`) % 1e3 / 1e3;
@@ -2841,9 +2885,6 @@ function ModelPortrait({ entry, botId, state, size: size2, gaze, pokeable, onErr
     currentState.current = state;
     driver.current?.setState(state);
   }, [state]);
-  (0, import_react.useEffect)(() => {
-    if (!gaze) driver.current?.point();
-  }, [gaze]);
   (0, import_react.useEffect)(() => {
     if (!active || !rig) return void 0;
     const initialSide = phase < 0.5 ? -1 : 1;
@@ -2920,15 +2961,10 @@ function ModelPortrait({ entry, botId, state, size: size2, gaze, pokeable, onErr
       track.stop();
     };
   }, [active, canInteract, compact2, phase, rig, setting, strength]);
-  const pointAt = (event) => {
-    if (event.pointerType === "touch") return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const x = clamp((event.clientX - box.left) / box.width * 2 - 1);
-    const y = clamp((event.clientY - box.top) / box.height * 2 - 1);
-    const radius = Math.max(1, Math.hypot(x, y));
-    driver.current?.point([x / radius, y / radius]);
-  };
-  const clearPoint = () => driver.current?.point();
+  (0, import_react.useEffect)(() => {
+    if (!canInteract || !gaze) return void 0;
+    return watchPointer(root.current, gaze, (position) => driver.current?.point(position));
+  }, [canInteract, gaze]);
   return (0, import_react.createElement)(
     "span",
     {
@@ -2938,9 +2974,6 @@ function ModelPortrait({ entry, botId, state, size: size2, gaze, pokeable, onErr
       style: { backgroundColor: rig?.backdrop },
       "data-portrait-motion": active ? setting : void 0,
       "data-portrait-breathing": canInteract && !compact2 ? "" : void 0,
-      onPointerMove: canInteract && gaze ? pointAt : void 0,
-      onPointerLeave: canInteract && gaze ? clearPoint : void 0,
-      onPointerCancel: canInteract && gaze ? clearPoint : void 0,
       onClick: canInteract && pokeable ? () => driver.current?.greet() : void 0
     },
     (0, import_react.createElement)("img", { ref: picture, src: entry.image, alt: "", draggable: false, onError }),
@@ -4587,7 +4620,7 @@ function BotMark({ bot, look: given, size: size2 = 36, state = "idle", live = fa
   const image = look.image && look.image !== broken ? look.image : void 0;
   const portrait = live && image ? modelAvatarOf(image) : void 0;
   const markState = STATES.includes(state) ? state : "idle";
-  useGaze(ref, gaze && !portrait);
+  useGaze(ref, gaze === true && !portrait);
   const common = {
     ref,
     className: poked ? "bt-mark bt-mark-poke" : "bt-mark",
@@ -4595,7 +4628,7 @@ function BotMark({ bot, look: given, size: size2 = 36, state = "idle", live = fa
     "data-state": markState,
     "data-live": live ? "" : void 0,
     "data-fidget": live ? FIDGETS[fnv1a(`${bot?.id ?? ""}:fidget`) % FIDGETS.length] : void 0,
-    "data-gaze": gaze ? "" : void 0,
+    "data-gaze": gaze === true ? "" : void 0,
     "data-poke": pokeable ? "" : void 0,
     style: { width: size2, height: size2, ...live ? { "--bt-delay": `${-(fnv1a(String(bot?.id ?? "")) % 5e3) / 1e3}s`, "--bt-fidget-delay": `${-(fnv1a(`${bot?.id ?? ""}:when`) % 9e3) / 1e3}s` } : {} },
     role: label ? "img" : void 0,
@@ -5764,7 +5797,7 @@ var HANDOFF_CSS = `
 .bt-handoff .bt-q-foot{flex-wrap:wrap}
 `;
 
-// ../../../../node_modules/deep-view/src/react/ui.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/ui.js
 var import_react12 = require("react");
 var FallbackMarkdown = ({ text }) => (0, import_react12.createElement)("span", null, String(text ?? ""));
 var ViewUi = (0, import_react12.createContext)({ t: (key) => key, Markdown: FallbackMarkdown });
@@ -5831,7 +5864,7 @@ function useOptionKeys2(count, onPick, ownRef) {
   return count > 0 && listening <= 1;
 }
 
-// ../../../../node_modules/deep-view/src/core/formula.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/core/formula.js
 var FUNCTIONS = {
   min: { args: [1, Infinity], run: (...values) => Math.min(...values.map(num)) },
   max: { args: [1, Infinity], run: (...values) => Math.max(...values.map(num)) },
@@ -6112,7 +6145,7 @@ function evaluate(tree, lookup) {
   }
 }
 
-// ../../../../node_modules/deep-view/src/core/views.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/core/views.js
 var LAYOUT = ["stack", "row"];
 var DISPLAY = ["text", "metric", "table", "chart", "progress", "callout", "sources", "html"];
 var INPUT_TYPES = ["slider", "choice", "toggle", "number"];
@@ -6732,7 +6765,7 @@ function validateForm(node, values) {
   return { fields };
 }
 
-// ../../../../node_modules/deep-view/src/react/chart.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/chart.js
 var import_react13 = require("react");
 var PALETTE = ["var(--dv-accent)", "var(--dv-ink-tangerine)", "var(--dv-ink-green)", "var(--dv-ink-violet)", "var(--dv-ink-sky)", "var(--dv-ink-rose)", "var(--dv-ink-yellow)", "var(--dv-ink-cyan)", "var(--dv-ink-magenta)"];
 var colorAt = (index) => PALETTE[index % PALETTE.length];
@@ -7171,7 +7204,7 @@ var CHART_CSS = `
 @media (prefers-reduced-motion:reduce){.dv-chart-mark,.dv-chart-dot{transition:none}.dv-chart-tip{animation:none}}
 `;
 
-// ../../../../node_modules/deep-view/src/react/frame.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/frame.js
 var import_react14 = require("react");
 var THEME_VARS = [
   ["--view-ink", "--bt-ink", "--dv-ink"],
@@ -7253,7 +7286,7 @@ var HTML_CSS = `
 .dv-view-frame-stopped{margin:0;font-size:13px;line-height:18px;color:var(--dv-ink-2)}
 `;
 
-// ../../../../node_modules/deep-view/src/react/card.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/card.js
 var import_react15 = require("react");
 var mdLabels = (ui2) => ({ code: { copyLabel: ui2.t("Copy"), copiedLabel: ui2.t("Copied") }, footnotes: ui2.t("Footnotes") });
 var TONES2 = ["good", "warn", "bad"];
@@ -7922,7 +7955,7 @@ ${CHART_CSS}
 ${HTML_CSS}
 `;
 
-// ../../../../node_modules/deep-view/src/react/styles.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/styles.js
 var THEME_CSS = `
 body{
 --dv-ink:var(--dsw-alias-label-primary);
@@ -8019,10 +8052,10 @@ button.dv-q-opt:active{background:var(--dv-active)}
 @media (prefers-reduced-motion:reduce){.dv-q,.dv-view-bare,.dv-q-submit,.dv-menu,.dv-q-check{animation:none}}
 `;
 
-// ../../../../node_modules/deep-view/src/react/index.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/react/index.js
 var DEEP_VIEW_CSS = THEME_CSS + QUESTION_CSS + WIDGET_CSS;
 
-// ../../../../node_modules/deep-view/src/core/reply.js
+// ../../../../../../ds-bot-workbench-upgrade/dsh-model-router/node_modules/deep-view/src/core/reply.js
 var REPLY_KIND = "user-question-reply";
 function viewCardText(args) {
   let card = args;
@@ -10818,11 +10851,12 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
         "aria-label": label,
         "aria-current": active ? "page" : void 0,
         "data-bot-id": id,
+        "data-bot-gaze-zone": "",
         title: preview || bot.name,
         onClick: () => actions.openSession(id),
         onContextMenu
       },
-      (0, import_react23.createElement)(BotAvatar, { bot, size: 60, state, main: true }),
+      (0, import_react23.createElement)(BotAvatar, { bot, size: 60, state, main: true, gaze: "hover" }),
       (0, import_react23.createElement)("span", { className: "bt-tile-name" }, bot.name),
       bot.role ? (0, import_react23.createElement)("span", { className: "bt-chip" }, bot.role) : null
     ));
@@ -10835,12 +10869,13 @@ function BotRow({ bot, roster, actions, useSessions, useSessionStatus, useSessio
       "aria-label": label,
       "aria-current": active ? "page" : void 0,
       "data-bot-id": id,
+      "data-bot-gaze-zone": "",
       title: wide ? void 0 : bot.name,
       onMouseEnter: wide ? nameIfCut : void 0,
       onClick: () => actions.openSession(id),
       onContextMenu
     },
-    (0, import_react23.createElement)(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
+    (0, import_react23.createElement)(BotAvatar, { bot, size: wide ? 36 : 44, state, main, gaze: "hover" }),
     pinned && !wide ? (0, import_react23.createElement)(PinMark) : null,
     wide ? (0, import_react23.createElement)(
       "span",
@@ -12026,7 +12061,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       title: away ? name : void 0,
       onClick: () => away ? selectView("chat") : memoryNotice ? actions.openMemory(changed) : actions.toggleDetails(sessionId)
     },
-    bot ? (0, import_react24.createElement)(BotAvatar, { bot, size: 24, state: botState(running, doing, roster.questions?.[currentPart(bot)] !== void 0), badge: false }) : room2 ? (0, import_react24.createElement)(RoomAvatar, { room: room2, roster, size: 24 }) : null,
+    bot ? (0, import_react24.createElement)(BotAvatar, { bot, size: 24, state: botState(running, doing, roster.questions?.[currentPart(bot)] !== void 0), badge: false, gaze: "page" }) : room2 ? (0, import_react24.createElement)(RoomAvatar, { room: room2, roster, size: 24 }) : null,
     goalShown ? (0, import_react24.createElement)(
       "span",
       { className: "bt-pill-swap" },
@@ -15576,7 +15611,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2 }) {
         (0, import_react35.createElement)(
           "button",
           { type: "button", className: "bt-avatar-trigger", "aria-label": t("Edit Bot avatar"), "aria-expanded": editing, onClick: () => setEditing((value) => !value) },
-          (0, import_react35.createElement)(BotMark, { bot, size: 64, live: true }),
+          (0, import_react35.createElement)(BotMark, { bot, size: 64, live: true, gaze: "page" }),
           (0, import_react35.createElement)("span", { className: "bt-avatar-pencil", "aria-hidden": true }, (0, import_react35.createElement)(PencilIcon))
         ),
         editing ? (0, import_react35.createElement)(AvatarEditor, { bot, actions, run: run2, onClose: closeEditor }) : null

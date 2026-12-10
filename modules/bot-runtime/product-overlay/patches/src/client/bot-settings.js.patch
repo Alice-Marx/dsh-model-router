@@ -26,14 +26,23 @@
        h('button', {
          type: 'button', className: 'bt-avedit-tab bt-avedit-reset', title: t('Reset character to default'),
          onClick: () => run(actions.updateBot(bot.id, { avatar: null, color: null })),
-@@ -143,6 +144,10 @@
+@@ -142,6 +143,10 @@
+       look, hasPhoto,
        onShape: shape => run(actions.updateBot(bot.id, { avatar: { shape } })),
        onColor: color => run(actions.updateBot(bot.id, { color })),
-     }) : null,
++    }) : null,
 +    tab === 'models' ? h(ModelAvatarPicker, {
 +      image: look.image,
 +      onPick: entry => run(actions.updateBot(bot.id, { avatar: { ...(bot.avatar ?? {}), image: entry.image } })),
-+    }) : null,
+     }) : null,
      tab === 'upload' ? h('div', {
        className: 'bt-dropzone', 'data-over': over || undefined,
-       onDragOver: (event) => { event.preventDefault(); setOver(true) },
+@@ -199,7 +204,7 @@
+     h('div', { className: 'bt-bs-hero' },
+       h('div', { className: 'bt-avatar-anchor' },
+         h('button', { type: 'button', className: 'bt-avatar-trigger', 'aria-label': t('Edit Bot avatar'), 'aria-expanded': editing, onClick: () => setEditing(value => !value) },
+-          h(BotMark, { bot, size: 64, live: true }),
++          h(BotMark, { bot, size: 64, live: true, gaze: 'page' }),
+           h('span', { className: 'bt-avatar-pencil', 'aria-hidden': true }, h(PencilIcon))),
+         editing ? h(AvatarEditor, { bot, actions, run, onClose: closeEditor }) : null),
+       h('div', { className: 'bt-bs-who' },

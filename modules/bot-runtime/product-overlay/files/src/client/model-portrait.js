@@ -103,6 +103,39 @@ const zero = [0, 0, 0]
 const origin = [0, ...zero]
 const end = [1, ...zero]
 
+function watchPointer(node, mode, point) {
+  const scope = mode === 'hover' ? node.closest('[data-bot-gaze-zone]') ?? node : window
+  const leaveTarget = scope === window ? document.documentElement : scope
+  const events = new AbortController()
+  const options = { passive: true, signal: events.signal }
+  let frame, clientX, clientY
+  const clear = () => {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+    point()
+  }
+  const onMove = event => {
+    if (event.pointerType === 'touch') return
+    clientX = event.clientX
+    clientY = event.clientY
+    if (frame !== undefined) return
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      const box = node.getBoundingClientRect()
+      const reach = Math.max(24, box.width / 2)
+      const x = (clientX - box.left - box.width / 2) / reach
+      const y = (clientY - box.top - box.height / 2) / reach
+      const radius = Math.max(1, Math.hypot(x, y))
+      point([x / radius, y / radius])
+    })
+  }
+  scope.addEventListener('pointermove', onMove, options)
+  scope.addEventListener('pointercancel', clear, options)
+  leaveTarget.addEventListener('pointerleave', clear, options)
+  if (scope === window) window.addEventListener('blur', clear, options)
+  return () => { events.abort(); clear() }
+}
+
 function cueAt(points, progress) {
   if (!points || progress <= 0 || progress >= 1) return zero
   const next = points.findIndex(([offset]) => offset >= progress)
@@ -136,7 +169,7 @@ const blinkAt = progress => smooth(unit(Math.min(progress / .34, (1 - progress) 
 
 function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, compact, expressive }) {
   const paintArt = makePortraitArt(art, image, canvas, rig, compact)
-  const head = spring(), torso = spring(), eyes = spring()
+  const head = spring(), torso = spring(), eyes = spring(), turn = spring()
   const breath = expressive && !compact
   let painter, frame, lastFrame, lastPaint, cue, blinkStart, pointer, wasBusy
   let base = states.idle, direction = 1
@@ -151,10 +184,12 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
     const side = cue?.side ?? 1
     const [hx, hy, hr] = cueAt(cue?.clip.head, progress)
     const [tx, ty, tr] = cueAt(cue?.clip.head, (progress - .08) / 1.12)
-    const movingHead = head.step([(bx * direction + hx * side + px * 1.15) * strength,
-      (by + hy + py * 1.65) * strength, (br * direction + hr * side + px * 1.8) * strength], dt, 22 / pace)
+    const movingHead = head.step([(bx * direction + hx * side) * strength,
+      (by + hy) * strength, (br * direction + hr * side + px * .7) * strength], dt, 22 / pace)
     const movingTorso = torso.step([(bx * direction + tx * side + px * .63) * strength * .37,
       (by + ty) * strength * .60 + py * .30, (br * direction + tr * side + px * 1.2) * strength * .39], dt, 12 / pace)
+    // The eyes settle first. A slower spring eases the head into yaw and pitch.
+    const movingTurn = turn.step([px * 18 * strength, py * 13 * strength, 0], dt, 13 / pace)
     let movingEyes = false
     if (expressive) {
       const [ex, ey, lid] = base.eyes ?? zero
@@ -166,7 +201,7 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
     const blinkOffset = cue?.clip.blink
     const cueBlink = blinkOffset === undefined ? Infinity : (time - cue.start - cue.duration * blinkOffset) / blinkDuration
     const idleBlink = blinkStart === undefined ? Infinity : (time - blinkStart) / blinkDuration
-    const busy = !!cue || blinkStart !== undefined || movingHead || movingTorso || movingEyes
+    const busy = !!cue || blinkStart !== undefined || movingHead || movingTorso || movingEyes || movingTurn
     if (busy || wasBusy || lastPaint === undefined || (breath && time - lastPaint >= 32)) {
       const [x, y, lid] = eyes.value
       const left = expressive ? Math.max(lid, blinkAt(idleBlink), blinkAt(cueBlink)) : 0
@@ -175,7 +210,7 @@ function createPortraitTrack({ art, canvas, image, rig, pace, strength, phase, c
       painter?.(x, y, left, right)
       const inhale = breath ? Math.sin(time / (720 * pace) + phase * 2 * Math.PI) : 0
       const [a, b, c] = head.value, [d, e, f] = torso.value
-      paintArt([a, b - inhale * .09, c], [d, e + inhale * .85, f + inhale * .12])
+      paintArt([a, b - inhale * .09, c], [d, e + inhale * .85, f + inhale * .12], turn.value)
       lastPaint = time
     }
     wasBusy = busy
@@ -210,8 +245,8 @@ export function ModelPortrait({ entry, botId, state, size, gaze, pokeable, onErr
   const [visible, setVisible] = useState(false)
   useEffect(() => watchViewport(root.current, setVisible), [])
   const active = visible && setting !== 'off'
-  const canInteract = active && setting !== 'quiet'
   const rig = PORTRAIT_RIGS[entry.id]
+  const canInteract = active && !!rig && setting !== 'quiet'
   const compact = size <= 44
   const strength = (compact ? .82 : 1) * (setting === 'quiet' ? .58 : 1)
   const phase = (fnv1a(`${botId}:${entry.id}`) % 1000) / 1000
@@ -220,9 +255,6 @@ export function ModelPortrait({ entry, botId, state, size, gaze, pokeable, onErr
     currentState.current = state
     driver.current?.setState(state)
   }, [state])
-  useEffect(() => {
-    if (!gaze) driver.current?.point()
-  }, [gaze])
 
   useEffect(() => {
     if (!active || !rig) return undefined
@@ -289,23 +321,15 @@ export function ModelPortrait({ entry, botId, state, size, gaze, pokeable, onErr
     }
   }, [active, canInteract, compact, phase, rig, setting, strength])
 
-  const pointAt = event => {
-    if (event.pointerType === 'touch') return
-    const box = event.currentTarget.getBoundingClientRect()
-    const x = clamp((event.clientX - box.left) / box.width * 2 - 1)
-    const y = clamp((event.clientY - box.top) / box.height * 2 - 1)
-    const radius = Math.max(1, Math.hypot(x, y))
-    driver.current?.point([x / radius, y / radius])
-  }
-  const clearPoint = () => driver.current?.point()
+  useEffect(() => {
+    if (!canInteract || !gaze) return undefined
+    return watchPointer(root.current, gaze, position => driver.current?.point(position))
+  }, [canInteract, gaze])
   return h('span', {
     ref: root, className: 'bt-model-portrait', 'data-portrait': entry.id,
     style: { backgroundColor: rig?.backdrop },
     'data-portrait-motion': active ? setting : undefined,
     'data-portrait-breathing': canInteract && !compact ? '' : undefined,
-    onPointerMove: canInteract && gaze ? pointAt : undefined,
-    onPointerLeave: canInteract && gaze ? clearPoint : undefined,
-    onPointerCancel: canInteract && gaze ? clearPoint : undefined,
     onClick: canInteract && pokeable ? () => driver.current?.greet() : undefined,
   }, h('img', { ref: picture, src: entry.image, alt: '', draggable: false, onError }),
     h('canvas', { ref: eyelids, className: 'bt-portrait-eyes', width: PORTRAIT_SIZE, height: PORTRAIT_SIZE, hidden: true }),

@@ -204,7 +204,7 @@ export function BotSettingsForm({ bot, roster, actions, run }) {
     h('div', { className: 'bt-bs-hero' },
       h('div', { className: 'bt-avatar-anchor' },
         h('button', { type: 'button', className: 'bt-avatar-trigger', 'aria-label': t('Edit Bot avatar'), 'aria-expanded': editing, onClick: () => setEditing(value => !value) },
-          h(BotMark, { bot, size: 64, live: true }),
+          h(BotMark, { bot, size: 64, live: true, gaze: 'page' }),
           h('span', { className: 'bt-avatar-pencil', 'aria-hidden': true }, h(PencilIcon))),
         editing ? h(AvatarEditor, { bot, actions, run, onClose: closeEditor }) : null),
       h('div', { className: 'bt-bs-who' },
