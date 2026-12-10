@@ -101,6 +101,10 @@ dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.86.0
 
 Alternatively, import the matching `.tgz` from [GitHub Releases](https://github.com/Alice-Marx/dsh-model-router/releases/latest). For an extracted local package, select the inner `package` directory containing `package.json` and `.dsh-plugin`. A global npm installation alone does not register a Harness plugin.
 
+### Use the plugin on a phone with DSH Go
+
+Install the routing edition in the Android on-device engine to use `/router`, the model catalog, and route recommendation cards in native chat. For the full Bot workspace, install the full bundle in DSH on an SSH host and open that host's **DSH Web** from the phone. See the [mobile guide](packages/model-router-plugin/README.md#dsh-go-mobile) for installation and host options.
+
 <a id="quick-evaluation"></a>
 
 ## Complete your first task

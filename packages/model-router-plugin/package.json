@@ -1,6 +1,6 @@
 {
   "name": "@ljwei-stak/dsh-model-router",
-  "version": "0.86.0",
+  "version": "0.86.1-dsh-go.2",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -28,6 +28,30 @@
     "LICENSE",
     "cordis.patch.yml"
   ],
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "模型路由",
+      "en": "Model Router"
+    },
+    "icon": "model",
+    "contributes": {
+      "composer.actions": [
+        {
+          "id": "plan-model-route",
+          "label": {
+            "zh": "模型路由",
+            "en": "Plan route"
+          },
+          "icon": "plan",
+          "effect": {
+            "type": "insert",
+            "text": "/router "
+          }
+        }
+      ]
+    }
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

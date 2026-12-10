@@ -426,6 +426,7 @@ function registerUi(ctx) {
   ctx.effect(() => ctx.configForms.whileServed([ROUTER_NAMESPACE], () => ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: ROUTER_PANEL,
+    label: '模型路由',
     inject: () => ({
       loadCatalog: () => ctx.remote.session.modelCatalog(),
       ...(ROUTER_PACKAGE === '@ljwei-stak/dsh-model-route-bot'

@@ -20,6 +20,16 @@ Describe the result you want, choose suitable configured models or native CLI to
 dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.86.0
 ```
 
+<a id="dsh-go-mobile"></a>
+
+## Use the plugin in DSH Go
+
+1. In [DSH Go](https://github.com/ccch1mneyyy/dsh-Go), set up and select the Android **on-device engine**. Open **Settings → Plugins → Installed → Import from local**, choose the `dsh-model-router` npm `.tgz` with DSH Go support, enable it, and restart the engine if prompted. From the app's terminal, you can also run `dsh plugin --profile web add @ljwei-stak/dsh-model-router@0.86.1-dsh-go.2`. Install one edition per profile.
+2. Add a model route in the current host's Harness model settings. In native chat, tap **Plan route** above the composer, add a task, and send. You can also type `/router Compare two approaches to organizing these docs`. The command produces a recommendation.
+3. For a native card, ask the model to call `model_router_routes` to list configured routes or `model_router_plan` to make a plan. For the full routing workbench, look for **Model Router** under **All features → Plugins**, or open it from the sidebar in **DSH Web**.
+
+For **SSH** or **DSH Remote**, install the package in the DSH profile on the machine that runs it. Commands and tool cards are available in native chat. The **Plan route** button requires the on-device DSH Go bridge. To use the full Bot workspace, install `@ljwei-stak/dsh-model-route-bot@0.86.1-dsh-go.2` on an SSH host, open that host's DSH Web, and use routing from a Bot conversation. The DSH Remote relay provides native chat only. CLI and desktop capabilities depend on the host platform and runtime. See the [DSH Go installation guide](https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/guide/en/08-plugins.md).
+
 ## Run your first task
 
 1. In **Model configuration**, refresh exact routes and enter known prices/capabilities. Unknown information can remain blank.

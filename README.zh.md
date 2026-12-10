@@ -101,6 +101,10 @@ dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.86.0
 
 离线安装可从 [GitHub Releases](https://github.com/Alice-Marx/dsh-model-router/releases/latest) 导入对应 `.tgz`。本地解压安装时，选择同时包含 `package.json` 与 `.dsh-plugin` 的内层 `package` 目录。仅全局安装 npm 包不会将其注册为 Harness 插件。
 
+### 在手机上通过 DSH Go 使用
+
+在 Android 本机引擎中可安装纯模型路由版，直接在原生聊天中使用 `/router`、模型目录和路由建议卡片。使用完整 Bot 工作区时，可将完整包安装到 SSH 主机的 DSH，并在手机上打开该主机的 **DSH Web**。安装包、连接方式和界面入口见[手机安装指南](packages/model-router-plugin/README.zh.md#dsh-go-mobile)。
+
 <a id="quick-evaluation"></a>
 
 ## 完成第一个任务

@@ -5,6 +5,7 @@ import { approvalReasons, chooseConsultRoute, combinedAsk, commandText, decision
 import { botOfficialToolSnapshot } from './shared/bot-official-execution.mjs'
 import { cancelInstall, currentInstallOptions, defaultRunner, ensureNpmPrefixOnPath, installPreferences, installStatus, planCommandLine, probeAllTools, probeToolWith, setInstallPreferences, startInstall, startRepair, startUninstall } from './shared/official-tools-runtime.mjs'
 import { createRoutePlan, executeConfiguredAssignment } from './shared/router-planning.mjs'
+import { dshGoCardOutput, planCard, routesCard } from './shared/dsh-go-cards.mjs'
 import { createRunJobs } from './shared/run-jobs.mjs'
 import { createTerminalManager, defaultLocate } from './shared/cli-terminal.mjs'
 import { createTuiPromptRunner } from './shared/tui-executor.mjs'
@@ -308,7 +309,7 @@ export function apply(ctx, config = {}, product = null) {
     name: 'model_router_routes',
     description: 'List provider/model routes registered in the official DeepSeek Harness model directory. Credential and network availability are not verified. No API keys or endpoints are returned.',
     parameters: {},
-    output: JSON_OUTPUT,
+    output: dshGoCardOutput(routesCard),
     async execute(_args, exec) {
       const routes = await discoverConfiguredRoutes(ctx, exec.signal)
       return jsonValue({ routes, count: routes.length, availabilityNotice: '目录记录不证明账号凭据和网络当前可用。' })
@@ -322,7 +323,7 @@ export function apply(ctx, config = {}, product = null) {
       mode: { type: 'string', enum: ['single', 'team'], description: 'Use team to produce Agent Teams work packages.' },
       budgetUsd: { type: 'number', description: 'Optional local estimated cost ceiling in USD.' },
     },
-    output: JSON_OUTPUT,
+    output: dshGoCardOutput(planCard),
     async execute(args, exec) {
       return jsonValue(await createRoutePlan(ctx, args.task, config, { mode: args.mode, budgetUsd: args.budgetUsd, signal: exec.signal }))
     },

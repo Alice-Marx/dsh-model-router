@@ -20,6 +20,16 @@
 dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.86.0
 ```
 
+<a id="dsh-go-mobile"></a>
+
+## 在 DSH Go 手机版使用
+
+1. 在 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 选择 **本机引擎**并完成初始化。进入 **设置 → 插件 → 已安装 → 从本地导入**，选择带 DSH Go 适配的 `dsh-model-router` npm `.tgz`，启用后按提示重启引擎。也可在 App 终端执行 `dsh plugin --profile web add @ljwei-stak/dsh-model-router@0.86.1-dsh-go.2`。同一 profile 只安装一种版本。
+2. 在当前主机的 Harness 模型设置里添加至少一条模型路线。在原生聊天里点输入框上方的 **模型路由**，补充任务后发送，或直接输入 `/router 比较两种文档整理方案`。此命令只生成建议。
+3. 要看原生卡片，可在聊天中请模型调用 `model_router_routes` 查看已配置路线，或调用 `model_router_plan` 生成计划。需要完整工作台时，在 **全部功能 → 插件** 寻找 **模型路由**，也可切到 **DSH Web** 从侧栏打开。
+
+通过 **SSH** 或 **DSH Remote** 使用时，把软件包装到实际运行 DSH 的主机及其 profile。命令和工具卡随原生聊天可用，输入框上方的 **模型路由** 按钮需要本机引擎的 DSH Go 桥接。完整 Bot 工作区请在 SSH 主机上安装 `@ljwei-stak/dsh-model-route-bot@0.86.1-dsh-go.2` 后，通过该主机的 DSH Web 打开，并在 Bot 会话中使用路由能力。DSH Remote 中转仅提供原生聊天能力。CLI 工具和桌面功能取决于主机平台与运行环境。详见 [DSH Go 插件安装说明](https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/guide/zh/08-plugins.md)。
+
 ## 完成第一个任务
 
 1. 在 **模型配置** 刷新准确路线，填写已知价格和能力，未知信息留空。

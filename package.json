@@ -1,6 +1,6 @@
 {
   "name": "@ljwei-stak/dsh-model-route-bot",
-  "version": "0.86.0",
+  "version": "0.86.1-dsh-go.2",
   "type": "module",
   "description": "DSH Bot workspace with integrated model routing, official tools and remote computers",
   "repository": {
@@ -343,6 +343,7 @@
     "modules/bot-runtime/schedule-compat.mjs",
     "modules/bot-runtime/product-overlay/",
     ".dsh-plugin/shared/router-core-utils.mjs",
+    ".dsh-plugin/shared/dsh-go-cards.mjs",
     ".dsh-plugin/shared/router-state-billing.mjs",
     ".dsh-plugin/shared/router-planning.mjs",
     ".dsh-plugin/shared/router-runs.mjs",
