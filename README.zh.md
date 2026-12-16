@@ -299,7 +299,7 @@ Host 管理已提交的模型、工具、电脑、资金及操作身份。Bot �
 
 | 组件 | 当前范围 |
 | --- | --- |
-| Harness 集成 | 声明的宿主版本见 [package.json](package.json)；当前兼容基线为 Harness SDK **0.2.2-rc.5**、Cordis **4.1** 与 schemastery **3.19**。 |
+| Harness 集成 | 上述 npm 固定版本的安装示例使用 Harness **0.2.2-rc.5**。如需使用 Harness **0.3.0-rc.1**，请选择在 `engines.dsh` 中明确列出该版本的构建。新宿主要求 Node.js **24.x 系列的 24.22.3 或更高版本**，或 **26.13.1 及以上**。详见 [软件包清单](package.json)。 |
 | Bot 基础 | 固定 [DS Bot](https://github.com/Fei2411/DS-Bot) **0.2.7**，叠加本项目集成与产品扩展。 |
 | 远程桌面 | Windows x64 Agent **0.1.3**，需要可用且已登录的交互桌面。 |
 | 工具执行 | 以工作台显示的本机平台、CLI 安装、账户、准确模型与执行适配器支持情况为准。 |

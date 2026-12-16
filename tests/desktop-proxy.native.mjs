@@ -8,15 +8,16 @@ import WebSocket, { WebSocketServer } from 'ws'
 import { createDesktopProxy, DESKTOP_PROXY_PATH } from '../packages/orchestration/src/desktop-proxy.mjs'
 
 async function until(check){for(let i=0;i<300;i++){if(check())return;await delay(5)}assert.fail('fixture condition not reached')}
-async function fixture(t){
+async function fixture(t, { hostUpgrade = false } = {}){
   let route,valid=true,clock=Date.now(),unregistered=false,released=0,admitGate
   const lifetime=new AbortController(),botLife=new AbortController()
   const peer={principal:{kind:'owner'},signal:lifetime.signal}
   const bot={principal:{kind:'bot'},signal:botLife.signal}
   const admission=req=>req.headers.cookie==='fixture=owner'?{peer}:req.headers.cookie==='fixture=bot'?{peer:bot}:{rejection:401}
-  const connection={admit:admission,admitConnection:async req=>{if(admitGate)await admitGate;const result=admission(req);return 'peer'in result?{...result,release:async()=>{released++}}:result}}
+  const connection={admit:admission}
+  if (!hostUpgrade) connection.admitConnection=async req=>{if(admitGate)await admitGate;const result=admission(req);return 'peer'in result?{...result,release:async()=>{released++}}:result}
   const server=http.createServer((_req,res)=>{res.writeHead(404);res.end()})
-  server.on('upgrade',(req,socket,head)=>{if(!route){socket.destroy();return};void route.handler(req,socket,head)})
+  server.on('upgrade',(req,socket,head)=>{if(!route){socket.destroy();return};void route.handler(req,socket,head,hostUpgrade?admission(req).peer:undefined)})
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const origin=`http://127.0.0.1:${server.address().port}`
   const upstreamServer=new WebSocketServer({port:0,host:'127.0.0.1',perMessageDeflate:false,autoPong:false})
@@ -40,8 +41,27 @@ async function fixture(t){
   }
   t.after(async()=>{for(const ws of clients)ws.terminate();await proxy.close();for(const ws of upstreams)ws.terminate();await new Promise(resolve=>upstreamServer.close(resolve));server.closeAllConnections();await new Promise(resolve=>server.close(resolve))})
   return {proxy,wrap,connect,sourceToken,ticket,peer,origin,upstreams,received,pongs,lifetime,
-    revoke:()=>{valid=false},advance:()=>{clock+=70_000},state:()=>({unregistered,released}),gate:value=>{admitGate=value}}
+    revoke:()=>{valid=false},advance:()=>{clock+=70_000},state:()=>({unregistered,released,auth:route?.auth}),gate:value=>{admitGate=value}}
 }
+
+test('proxy accepts a WebServer-authenticated owner and observes Peer revocation', async t => {
+  const f = await fixture(t, { hostUpgrade: true })
+  assert.equal(f.state().auth, 'required')
+  const unauthenticated = f.connect({ headers: {} })
+  const [request, response] = await once(unauthenticated.ws, 'unexpected-response')
+  assert.equal(response.statusCode, 401)
+  response.resume()
+  request.destroy()
+  const client = f.connect()
+  const ticket = f.wrap()
+  await client.open()
+  client.auth(ticket)
+  await until(() => client.messages.some(value => value.type === 'ready'))
+  f.lifetime.abort()
+  await until(() => client.ws.readyState !== WebSocket.OPEN)
+  await until(() => f.upstreams[0].readyState === WebSocket.CLOSED)
+  assert.equal(f.state().released, 0)
+})
 
 test('proxy requires authenticated same-origin owner before upgrading; queries and Bot peers are refused',async t=>{
   const f=await fixture(t);f.wrap()

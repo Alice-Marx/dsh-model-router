@@ -12,6 +12,8 @@ Describe the result you want, choose suitable configured models or native CLI to
 
 ## Install
 
+The pinned npm installation uses Harness **0.2.2-rc.5**. For Harness **0.3.0-rc.1**, use a build that lists that exact release in `engines.dsh`. The new Host requires Node.js **24.22.3 or later in the 24.x series**, or **26.13.1 or later**.
+
 1. In Harness **Plugins → Add plugin**, enter `@ljwei-stak/dsh-model-router@0.87.0`.
 2. Enable it, quit Harness including its tray process, and restart.
 3. Configure provider credentials/models in Harness **Models**, then open **Model Router** from the sidebar.

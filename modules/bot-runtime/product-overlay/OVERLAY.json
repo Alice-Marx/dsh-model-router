@@ -39,7 +39,7 @@
     {
       "path": "src/host/tools.js",
       "kind": "patched",
-      "summary": "Supports Harness 0.2.2 section-only prompt assembly while retaining the independent hidden-tool execution guard.",
+      "summary": "Adapts prompt assembly and hidden-tool restrictions to the Harness tool registries while retaining the execution guard.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "902efc325fd21cd605e748f46ff0c3831f5ed6c6588265930b2f4610264f930a"

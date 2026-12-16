@@ -55,7 +55,8 @@ export function desktopTicketMetadata(ticket) {
  */
 export function createDesktopProxy({ webServer, connection, now = Date.now }) {
   if (typeof webServer?.registerUpgrade !== 'function' || !['http:', 'https:'].includes(webServer.protocol)
-    || typeof connection?.admitConnection !== 'function' || typeof connection?.admit !== 'function' || typeof now !== 'function') fail('DESKTOP_PROXY_REQUIRES_HOST')
+    || typeof connection?.admit !== 'function' || typeof now !== 'function') fail('DESKTOP_PROXY_REQUIRES_HOST')
+  const legacyUpgrade = typeof connection.admitConnection === 'function'
   const limits = DESKTOP_PROXY_LIMITS, rows = new Map(), states = new Set(), signalWatches = new Map(), releases = new Set()
   const sockets = new WebSocketServer({ noServer: true, autoPong: false, perMessageDeflate: false,
     maxPayload: limits.maxPayload, maxFragments: 1024, maxBufferedChunks: 1024 })
@@ -218,7 +219,7 @@ export function createDesktopProxy({ webServer, connection, now = Date.now }) {
     })
     state.raw.resume()
   }
-  const handleUpgrade = async (request, raw, head) => {
+  const handleUpgrade = async (request, raw, head, peer) => {
     const state = { raw, browser: null, upstream: null, row: null, ended: false, released: false, admission: null,
       phase: 'auth', controller: new AbortController(), toBrowser: channelOf(), toAgent: channelOf(), deadline: now() + limits.authTimeoutMs }
     raw.on('error', () => stop(state, 'DESKTOP_PROXY_DISCONNECTED', 1011))
@@ -233,7 +234,9 @@ export function createDesktopProxy({ webServer, connection, now = Date.now }) {
       const host = request.headers.host
       if (typeof host !== 'string' || new URL(`${webServer.protocol}//${host}`).origin !== state.origin) { stop(state, 'DESKTOP_PROXY_ORIGIN_DENIED', 1008, 403); return }
       state.request = { headers: Object.freeze(Object.fromEntries(Object.entries(request.headers).map(([key, value]) => [key, Array.isArray(value) ? Object.freeze([...value]) : value]))) }
-      const admission = await connection.admitConnection(state.request)
+      // The newer WebServer authenticates the upgrade and owns the Peer lifetime.
+      const admission = legacyUpgrade ? await connection.admitConnection(state.request)
+        : peer ? { peer, release() {} } : { rejection: 401 }
       if (admission && !('rejection' in admission) && typeof admission.release === 'function') state.admission = admission
       if (state.ended) { release(state); return }
       if (!state.admission || !owner(admission.peer)) { stop(state, 'DESKTOP_PROXY_AUTH_INVALID', 1008, admission?.rejection === 401 ? 401 : admission?.rejection === 409 ? 409 : 403); return }
@@ -243,7 +246,8 @@ export function createDesktopProxy({ webServer, connection, now = Date.now }) {
       sockets.handleUpgrade(request, raw, head, browser => accept(state, browser))
     } catch { stop(state, 'DESKTOP_PROXY_AUTH_INVALID', 1008, 403) }
   }
-  const unregister = webServer.registerUpgrade({ path: DESKTOP_PROXY_PATH, handler: handleUpgrade })
+  const unregister = webServer.registerUpgrade({ path: DESKTOP_PROXY_PATH, handler: handleUpgrade,
+    ...(legacyUpgrade ? {} : { auth: 'required' }) })
   const sweep = setInterval(() => {
     for (const state of [...states]) {
       if (state.deadline !== null && state.deadline <= now()) { stop(state, state.phase === 'auth' ? 'DESKTOP_PROXY_AUTH_REQUIRED' : 'DESKTOP_PROXY_CONNECT_TIMEOUT', 1008, state.browser ? undefined : 401); continue }

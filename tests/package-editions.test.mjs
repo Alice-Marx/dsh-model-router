@@ -39,6 +39,16 @@ test('router edition builds a self-contained Host and client without DS Bot or f
   assert.ok(!report.hostInputs.some(path => /modules\/bot-runtime|apps\/integration-client|independent-runtime/.test(path)))
   assert.ok(!report.clientInputs.some(path => /modules\/bot-runtime|apps\/integration-client/.test(path)))
   const manifest = JSON.parse(await readFile(join(report.output, 'package.json'), 'utf8'))
+  const full = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
+  const supported = manifest.engines.dsh.split(' || ')
+  assert.equal(manifest.engines.dsh, full.engines.dsh)
+  assert.ok(supported.includes('0.2.2-rc.5'))
+  assert.deepEqual(supported.filter(version => version.startsWith('0.3.')), ['0.3.0-rc.1'])
+  for (const edition of [full, manifest]) {
+    for (const [name, range] of Object.entries(edition.peerDependencies)) {
+      if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, edition.engines.dsh, name)
+    }
+  }
   const dependencies = { ...manifest.dependencies, ...manifest.optionalDependencies }
   for (const name of ['better-sqlite3', 'playwright', 'deep-view', '@modelcontextprotocol/server']) assert.equal(dependencies[name], undefined)
   assert.ok(dependencies['@lydell/node-pty'], 'routing terminal keeps its optional PTY backend')

@@ -29,7 +29,7 @@ import { openProductFunding } from './product-funding.mjs'
 import { createAuthority } from '../../capability-broker/src/authority.mjs'
 import { createPrincipalDirectory } from './principals.mjs'
 import { createBotPolicy } from './bot-policy.mjs'
-import { createBotProduct, isAgentLoopRequest } from '../../../modules/bot-runtime/index.mjs'
+import { createBotProduct, hostToolNames, isAgentLoopRequest } from '../../../modules/bot-runtime/index.mjs'
 import { createSessionLoopFrameResolver } from './model-loop-frame.mjs'
 import { createAuxiliaryModelStream } from './model-auxiliary-dispatch.mjs'
 import { compileMainBotGrant } from './main-bot-grant.mjs'
@@ -633,7 +633,7 @@ export function startBotProduct(ctx, options = {}) {
     // A worker's checkbox grant cannot silently narrow the owner's Main Bot.
     if (main) grant = compileMainBotGrant({ base: grant, catalog: settingsCatalog(),
       routes: hydrated ? [...routes.keys()].map(key => { const at = key.indexOf('/'); return { provider: key.slice(0, at), model: key.slice(at + 1) } }) : [],
-      toolNames: ctx.tools.schemas().map(tool => tool.name), teamToolNames: (product?.rt.teamTools ?? []).map(tool => tool.name) })
+      toolNames: hostToolNames(ctx.tools), teamToolNames: (product?.rt.teamTools ?? []).map(tool => tool.name) })
     const names = {machine_ping:'remote_computer_ping',fs_list:'remote_computer_list',fs_read:'remote_computer_read',fs_write:'remote_computer_write'}
     // Grant compilation is synchronous and runs on every DS save/load: an
     // unavailable machine directory (not yet opened, or closed after a failed
@@ -683,8 +683,16 @@ export function startBotProduct(ctx, options = {}) {
     return { status: 'available', items }
   }
   // The parent Host authenticates the browser session; absence never enables a route.
+  let admissionConnection = ctx.connection
+  if (typeof ctx.inject === 'function') {
+    // Harness 0.3 resolves authentication as a separately injected sub-service.
+    ctx.inject(['connection', 'connection.authentication'], scope => {
+      admissionConnection = scope.connection
+      scope.effect(() => () => { admissionConnection = ctx.connection }, 'Bot product owner authentication')
+    })
+  }
   const authorizeRequest = async request => {
-    const admission = ctx.connection?.admit(request)
+    const admission = admissionConnection?.admit?.(request)
     if (!admission || 'rejection' in admission || admission.peer?.principal?.kind !== 'owner') return null
     return { kind: 'owner', peer: admission.peer }
   }
@@ -1020,7 +1028,13 @@ export function startBotProduct(ctx, options = {}) {
         redactToolName: value => product?.rt.redactSecrets?.(value) ?? value, now })
       ctx.provide('botNativeActivity', nativeActivity)
       const webServer=(()=>{try{return ctx.get?.('webServer')}catch{return null}})()
-      if(webServer?.registerUpgrade&&ctx.connection?.admitConnection)desktopProxy=createDesktopProxy({webServer,connection:ctx.connection,now})
+      if (webServer?.registerUpgrade && typeof admissionConnection?.admit === 'function') {
+        const connection = { admit: request => admissionConnection?.admit?.(request) }
+        if (typeof admissionConnection.admitConnection === 'function') {
+          connection.admitConnection = request => admissionConnection?.admitConnection?.(request)
+        }
+        desktopProxy = createDesktopProxy({ webServer, connection, now })
+      }
       desktopHttp=createDesktopHttpCarrier({now})
       machines = openRemoteMachines({ Database, file:storageFile, authority, desktopProxy, desktopHttp, cliProfiles:cliConfig?.remote??[],
         botExists:id=>Boolean(product?.lifecycle.committedBot(id)), mainBotIds: () => product?.lifecycle.committedMainBotIds() ?? [], now,

@@ -852,9 +852,11 @@ export function install(rt) {
     if (typeof dispose === 'function') held.disposers.push(dispose)
   }
 
-  // restrict() throws on a name this profile does not serve.
+  // The legacy registry requires a currently served name. The 0.3 registry
+  // can deny inherited tools before they are offered, including PTC bindings.
   const maskHiddenTools = (agent, held, served) => {
-    const groups = HIDDEN_TOOL_GROUPS.map(group => group.filter(name => served.has(name))).filter(group => group.length > 0)
+    const groups = served === null ? HIDDEN_TOOL_GROUPS
+      : HIDDEN_TOOL_GROUPS.map(group => group.filter(name => served.has(name))).filter(group => group.length > 0)
     if (groups.length === 0) return
     // Marked after one attempt even when a group fails, so a profile that can
     // never mask it is not re-masked on every resolve.
@@ -902,7 +904,10 @@ export function install(rt) {
     scoped.set(id, held)
     filterBotAssembly(agent, held)
     if (held.restricted === true || typeof agent.ctx?.tools?.restrict !== 'function') return
-    maskHiddenTools(agent, held, new Set(ctx.tools.schemas(agent).map(schema => schema.name)))
+    const served = typeof ctx.tools.schemas === 'function'
+      ? new Set(ctx.tools.schemas(agent).map(schema => schema.name))
+      : null
+    maskHiddenTools(agent, held, served)
   }
   // A new Bot, part, or group Session gets its Agent before ds-bot records it, so the
   // recording path resolves it again once the session is known as a Bot's; meanwhile

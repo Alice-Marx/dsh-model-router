@@ -43,7 +43,7 @@
     {
       "path": "src/host/tools.js",
       "kind": "patched",
-      "summary": "Supports Harness 0.2.2 section-only prompt assembly while retaining the independent hidden-tool execution guard.",
+      "summary": "Adapts prompt assembly and hidden-tool restrictions to the Harness tool registries while retaining the execution guard.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "902efc325fd21cd605e748f46ff0c3831f5ed6c6588265930b2f4610264f930a"
@@ -358,8 +358,8 @@
     {
       "path": "vendor/ds-bot/client.js",
       "sourcePath": "ds-bot/client.js",
-      "sha256": "d223a0e85762dd9aebe8bfcdb612cc1e9eb80523be59f99ed2ccd33fde5ad84e",
-      "gitBlob": "1f9b5c76910ac27ed806026de0ba37769006b04e",
+      "sha256": "5d3896685412e4ef0fd369e1e5f984bc94fd3c278f22b83c01eb4fb10b739426",
+      "gitBlob": "0b915fe9194dd3ecdda3947ecdb97b2d1362e42e",
       "origin": "generated"
     },
     {
@@ -1702,8 +1702,8 @@
     {
       "path": "vendor/ds-bot/src/host/tools.js",
       "sourcePath": "ds-bot/src/host/tools.js",
-      "sha256": "e363c521f7876102345b88d2809131a0f3ef4d11130130d0bcff925871dd5973",
-      "gitBlob": "54986811b1ea58105cc3a4d77b9684644eb71712",
+      "sha256": "ccce5b06e434fdf0d68efa87a2c8cef4bba5e2c894bf93650573be1c61799eab",
+      "gitBlob": "6737467f4e68bcdb331c45108d8fa758c104a562",
       "origin": "overlay"
     },
     {

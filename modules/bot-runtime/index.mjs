@@ -14,6 +14,12 @@ export { inject }
 export { isAgentLoopRequest }
 export const contractVersion = 1
 
+/** Names of the entries the Host exposes to the model under its selected tool registry. */
+export function hostToolNames(tools) {
+  const entries = typeof tools.schemas === 'function' ? tools.schemas() : tools.getAll()
+  return entries.map(tool => tool.name)
+}
+
 const productVersion = (() => {
   try {
     const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
@@ -138,7 +144,7 @@ export function createBotProduct(ctx, options = {}) {
         previousConfig: agent.session.requestHeader?.()?.config })
     }, { prepend: true }) : () => {}
     const refresh = () => {
-      const deny = ctx.tools.schemas().map(tool => tool.name)
+      const deny = hostToolNames(ctx.tools)
         .filter(name => (name.startsWith('model_router_') && !grant.tools.includes(`tool/${name}`)) ||
           (name.startsWith('bot_task_') && !grant.tools.includes(`task/${({ start: 'submit', status: 'read', plan_start:'submit',plan_status:'read',plan_cancel:'cancel' })[name.slice(9)] ?? name.slice(9)}`)) ||
           (name.startsWith('data_') && !grant.tools.includes('tool/data')) ||
