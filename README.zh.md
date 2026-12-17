@@ -14,7 +14,7 @@
 
 本项目是社区插件，独立管理 AI 连接并复用 Host 服务；各模型供应商与 CLI 使用各自的账户及访问权限。
 
-**GitHub 版本 0.87.0 · npm 版本 0.87.0 · Windows Remote Agent 0.1.3**
+**GitHub 版本 0.87.1 · npm 版本 0.87.1 · Windows Remote Agent 0.1.3**
 
 以 Bot 联系人和聊天为主要入口，集中使用独立 AI 连接、多模型路线、团队委派、私有资料库、数据分析与自有 Windows 电脑。任务、通知和执行记录保存在工作空间中，Main Bot 可在已保存的多条模型路线之间调度。
 
@@ -84,8 +84,8 @@ Antigravity 使用配套的官方 runtime 与 harness 文件及独立 OAuth 资�
 ## 安装
 
 1. 在 Harness Desktop 打开 **插件 → 添加插件**，输入以下包名之一：
-   - 完整工作区：`@ljwei-stak/dsh-model-route-bot@0.87.0`
-   - 仅模型路由：`@ljwei-stak/dsh-model-router@0.87.0`
+   - 完整工作区：`@ljwei-stak/dsh-model-route-bot@0.87.1`
+   - 仅模型路由：`@ljwei-stak/dsh-model-router@0.87.1`
 2. 启用后，**连同托盘进程一起完全退出 Harness**，再重新启动，让 Host 加载已安装版本。
 3. 完整版本进入 Bot 工作区，在 **设置 → AI** 添加独立模型连接，再为 Bot 选择模型。纯路由版本从侧栏打开 **模型路由**，使用 Harness 已配置路线。
 
@@ -93,10 +93,10 @@ Antigravity 使用配套的官方 runtime 与 harness 文件及独立 OAuth 资�
 
 ```powershell
 # 完整 Bot 工作区
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-route-bot@0.87.0
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-route-bot@0.87.1
 
 # 仅模型路由
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.0
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.1
 ```
 
 离线安装可从 [GitHub Releases](https://github.com/Alice-Marx/dsh-model-router/releases/latest) 导入对应 `.tgz`。本地解压安装时，选择同时包含 `package.json` 与 `.dsh-plugin` 的内层 `package` 目录。仅全局安装 npm 包不会将其注册为 Harness 插件。
@@ -299,7 +299,7 @@ Host 管理已提交的模型、工具、电脑、资金及操作身份。Bot �
 
 | 组件 | 当前范围 |
 | --- | --- |
-| Harness 集成 | 上述 npm 固定版本的安装示例使用 Harness **0.2.2-rc.5**。如需使用 Harness **0.3.0-rc.1** 或 **0.3.0-rc.3**，请选择在 `engines.dsh` 中列出当前宿主版本的插件构建。新宿主要求 Node.js **24.x 系列的 24.22.3 或更高版本**，或 **26.13.1 及以上**。详见 [软件包清单](package.json)。 |
+| Harness 集成 | 上述 npm 固定版本的安装示例支持 Harness **0.2.2-rc.5**、**0.3.0-rc.1** 和 **0.3.0-rc.3**。完整范围见 `engines.dsh`。Harness **0.3.0** 系列要求 Node.js **24.x 系列的 24.22.3 或更高版本**，或 **26.13.1 及以上**。详见 [软件包清单](package.json)。 |
 | Bot 基础 | 固定 [DS Bot](https://github.com/Fei2411/DS-Bot) **0.2.7**，叠加本项目集成与产品扩展。 |
 | 远程桌面 | Windows x64 Agent **0.1.3**，需要可用且已登录的交互桌面。 |
 | 工具执行 | 以工作台显示的本机平台、CLI 安装、账户、准确模型与执行适配器支持情况为准。 |
