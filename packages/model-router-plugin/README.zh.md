@@ -8,18 +8,20 @@
 
 写清期望结果，选择合适的已配置模型或原生 CLI 工具，审查计划后启动，并在同一工作台跟踪执行和费用。此版本保留现有 Harness 工作区，在侧栏增加 **模型路由** 入口。
 
-**当前正式版：0.87.1。** 如需 Bot 对话、多 Bot 分工、远程电脑、私有资料库和例行任务，请使用 [完整 Bot 版本](https://github.com/Alice-Marx/dsh-model-router/blob/main/README.zh.md)：**`@ljwei-stak/dsh-model-route-bot`**。同一 profile 选择一种版本。
+**当前正式版：0.87.2。** 如需 Bot 对话、多 Bot 分工、远程电脑、私有资料库和例行任务，请使用 [完整 Bot 版本](https://github.com/Alice-Marx/dsh-model-router/blob/main/README.zh.md)：**`@ljwei-stak/dsh-model-route-bot`**。同一 profile 选择一种版本。
 
 ## 安装
 
-npm 固定版本的安装示例支持 Harness **0.2.2-rc.5**、**0.3.0-rc.1** 和 **0.3.0-rc.3**。完整范围见 `engines.dsh`。Harness **0.3.0** 系列要求 Node.js **24.x 系列的 24.22.3 或更高版本**，或 **26.13.1 及以上**。
+npm 固定版本的安装示例支持 Harness **0.2.2-rc.5**、**0.3.0-rc.1**、**0.3.0-rc.3** 和 **0.3.0-rc.4**。完整范围见 `engines.dsh`。Harness **0.3.0** 系列要求 Node.js **24.x 系列的 24.22.3 或更高版本**，或 **26.13.1 及以上**。
 
-1. 在 Harness **插件 → 添加插件** 输入 `@ljwei-stak/dsh-model-router@0.87.1`。
+1. 在 Harness **插件 → 添加插件** 输入 `@ljwei-stak/dsh-model-router@0.87.2`。
 2. 启用后，连同托盘进程完全退出 Harness，再重新启动。
 3. 在 Harness **模型** 中配置 Provider 凭据和模型，从侧栏打开 **模型路由**。
 
+命令行安装到 Desktop profile 时，先完全退出 Harness，再使用 Desktop 内置的 `dsh` 命令。独立 npm 安装的 CLI 使用 `--profile web`。
+
 ```powershell
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.1
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.2
 ```
 
 ## 完成第一个任务

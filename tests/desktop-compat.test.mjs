@@ -10,15 +10,18 @@ const appBootManifest = JSON.parse(readFileSync(
   'utf8',
 ))
 const DSH_PEER_PREFIX = '@deepseek-ai/dsh-'
-const SUPPORTED_DESKTOP_PEERS = '0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5'
-const SUPPORTED_DESKTOP_VERSIONS = ['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5']
+const SUPPORTED_DESKTOP_PEERS = '0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.3 || 0.3.0-rc.4'
+const SUPPORTED_DESKTOP_VERSIONS = ['0.2.0-rc.1', '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5', '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.5', '0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4']
 const dshPeerNames = Object.keys(manifest.peerDependencies)
   .filter(name => name.startsWith(DSH_PEER_PREFIX))
 
 function withDshPeers(version, range) {
+  // Historical manifests predate engines.dsh, which takes precedence over peers.
+  const { dsh, ...engines } = manifest.engines
   return {
     ...manifest,
     version,
+    engines,
     peerDependencies: {
       ...manifest.peerDependencies,
       ...Object.fromEntries(dshPeerNames.map(name => [name, range])),
@@ -36,16 +39,20 @@ function assertRejected(candidate, runtimeVersion) {
 // This verifies the manifest gate, not execution on every declared SDK version.
 test('the manifest gate accepts its declared Desktop release candidates without exemptions', () => {
   assert.ok(dshPeerNames.length > 0)
+  assert.equal(manifest.engines.dsh, SUPPORTED_DESKTOP_PEERS)
+  const peerManifest = withDshPeers(manifest.version, SUPPORTED_DESKTOP_PEERS)
   for (const name of dshPeerNames) {
     assert.equal(manifest.peerDependencies[name], SUPPORTED_DESKTOP_PEERS)
   }
 
   for (const runtimeVersion of SUPPORTED_DESKTOP_VERSIONS) {
     assert.equal(evaluatePluginCompatibility(manifest, {}, runtimeVersion), undefined)
+    assert.equal(evaluatePluginCompatibility(peerManifest, {}, runtimeVersion), undefined)
   }
 
-  for (const runtimeVersion of ['0.2.0-rc.3', '0.2.0', '0.2.1-rc.1', '0.2.1-rc.6', '0.2.1', '0.2.2-alpha.2', '0.2.2', '0.3.0', '1.0.0']) {
+  for (const runtimeVersion of ['0.2.0-rc.3', '0.2.0', '0.2.1-rc.1', '0.2.1-rc.6', '0.2.1', '0.2.2-alpha.2', '0.2.2', '0.3.0-rc.2', '0.3.0-rc.5', '0.3.0', '1.0.0']) {
     assertRejected(manifest, runtimeVersion)
+    assertRejected(peerManifest, runtimeVersion)
   }
 })
 
