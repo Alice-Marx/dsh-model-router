@@ -43,7 +43,7 @@ test('router edition builds a self-contained Host and client without DS Bot or f
   const supported = manifest.engines.dsh.split(' || ')
   assert.equal(manifest.engines.dsh, full.engines.dsh)
   assert.ok(supported.includes('0.2.2-rc.5'))
-  assert.deepEqual(supported.filter(version => version.startsWith('0.3.')), ['0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4'])
+  assert.deepEqual(supported.filter(version => version.startsWith('0.3.')), ['0.3.0-rc.1', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5'])
   for (const edition of [full, manifest]) {
     for (const [name, range] of Object.entries(edition.peerDependencies)) {
       if (name.startsWith('@deepseek-ai/dsh-')) assert.equal(range, edition.engines.dsh, name)

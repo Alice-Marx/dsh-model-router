@@ -8,20 +8,20 @@ English · [简体中文](README.zh.md)
 
 Describe the result you want, choose suitable configured models or native CLI tools, review the plan, then follow execution and accounting from one workbench. This edition adds a **Model Router** sidebar entry and keeps the existing Harness workspace.
 
-**Stable version: 0.87.2.** For Bot conversations, multi-Bot delegation, remote computers, private libraries, and routines, use the [full Bot edition](https://github.com/Alice-Marx/dsh-model-router/blob/main/README.md): **`@ljwei-stak/dsh-model-route-bot`**. Select one edition per profile.
+**Stable version: 0.87.3.** For Bot conversations, multi-Bot delegation, remote computers, private libraries, and routines, use the [full Bot edition](https://github.com/Alice-Marx/dsh-model-router/blob/main/README.md): **`@ljwei-stak/dsh-model-route-bot`**. Select one edition per profile.
 
 ## Install
 
-The pinned npm installation supports Harness **0.2.2-rc.5**, **0.3.0-rc.1**, **0.3.0-rc.3**, and **0.3.0-rc.4**. See `engines.dsh` for the full range. Harness **0.3.0** requires Node.js **24.22.3 or later in the 24.x series**, or **26.13.1 or later**.
+The pinned npm installation supports Harness **0.2.2-rc.5**, **0.3.0-rc.1**, **0.3.0-rc.3**, **0.3.0-rc.4**, and **0.3.0-rc.5**. See `engines.dsh` for the full range. Harness **0.3.0** requires Node.js **24.22.3 or later in the 24.x series**, or **26.13.1 or later**.
 
-1. In Harness **Plugins → Add plugin**, enter `@ljwei-stak/dsh-model-router@0.87.2`.
+1. In Harness **Plugins → Add plugin**, enter `@ljwei-stak/dsh-model-router@0.87.3`.
 2. Enable it, quit Harness including its tray process, and restart.
 3. Configure provider credentials/models in Harness **Models**, then open **Model Router** from the sidebar.
 
 Fully quit Harness before using the Desktop-bundled `dsh` command for the Desktop profile. For the standalone npm-installed CLI, use `--profile web`.
 
 ```powershell
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.2
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.3
 ```
 
 ## Run your first task

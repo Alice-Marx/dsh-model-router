@@ -14,7 +14,7 @@ Turn a task into a reviewable execution plan, select suitable configured models 
 
 This is a community plugin. It manages independent AI connections and reuses Host services; each provider or CLI uses its own account and access rights.
 
-**GitHub release 0.87.2 · npm 0.87.2 · Windows Remote Agent 0.1.3**
+**GitHub release 0.87.3 · npm 0.87.3 · Windows Remote Agent 0.1.3**
 
 Use Bot contacts and chat as the main entry point for independent AI connections, multiple model routes, team delegation, private files, data analysis and your own Windows computers. Tasks, notifications and execution records stay in the workspace; Main Bot can work across saved model routes.
 
@@ -84,8 +84,8 @@ Bot calls through saved loopback connections share one running inference per loc
 ## Installation
 
 1. Open **Plugins → Add plugin** in Harness Desktop and enter **one** package:
-   - Full workspace: `@ljwei-stak/dsh-model-route-bot@0.87.2`
-   - Routing only: `@ljwei-stak/dsh-model-router@0.87.2`
+   - Full workspace: `@ljwei-stak/dsh-model-route-bot@0.87.3`
+   - Routing only: `@ljwei-stak/dsh-model-router@0.87.3`
 2. Enable it, fully quit Harness **including its tray process**, then restart so the Host loads the installed version.
 3. In the full edition, open **Settings → AI** in the Bot workspace, add an independent model connection and select it for a Bot. The routing-only edition opens **Model Router** in the sidebar and uses routes configured in Harness.
 
@@ -93,10 +93,10 @@ For CLI installation into the Desktop profile, fully quit Harness and use the `d
 
 ```powershell
 # Full Bot workspace
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-route-bot@0.87.2
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-route-bot@0.87.3
 
 # Routing-only workspace
-dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.2
+dsh plugin --profile desktop add @ljwei-stak/dsh-model-router@0.87.3
 ```
 
 Alternatively, import the matching `.tgz` from [GitHub Releases](https://github.com/Alice-Marx/dsh-model-router/releases/latest). For an extracted local package, select the inner `package` directory containing `package.json` and `.dsh-plugin`. A global npm installation alone does not register a Harness plugin.
@@ -299,7 +299,7 @@ Credentials for independent plugin AI connections are saved through the Host cre
 
 | Component | Current scope |
 | --- | --- |
-| Harness integration | The pinned npm installation supports Harness **0.2.2-rc.5**, **0.3.0-rc.1**, **0.3.0-rc.3**, and **0.3.0-rc.4**. See `engines.dsh` for the full range. Harness **0.3.0** requires Node.js **24.22.3 or later in the 24.x series**, or **26.13.1 or later**. See the [package manifest](package.json). |
+| Harness integration | The pinned npm installation supports Harness **0.2.2-rc.5**, **0.3.0-rc.1**, **0.3.0-rc.3**, **0.3.0-rc.4**, and **0.3.0-rc.5**. See `engines.dsh` for the full range. Harness **0.3.0** requires Node.js **24.22.3 or later in the 24.x series**, or **26.13.1 or later**. See the [package manifest](package.json). |
 | Bot foundation | Pinned [DS Bot](https://github.com/Fei2411/DS-Bot) **0.2.7**, with project-specific integration and product overlays. |
 | Remote desktop | Embedded plugin access or Windows x64 Agent **0.1.3**, with an available signed-in interactive desktop. |
 | Tool execution | Availability depends on the local platform, installed CLI, account, exact model, and supported execution adapter shown by the workbench. |
