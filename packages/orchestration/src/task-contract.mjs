@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto'
 import { PolicyError } from '../../capability-broker/src/authority.mjs'
 
+const taskRefPattern = /^[A-Za-z0-9_-]{1,128}$/
+
+// Keep existing grants valid. The alternate prefix cannot collide with a literal local- hostname.
+export function defaultTaskMachineId(host) {
+  const id = `local-${host}`
+  return taskRefPattern.test(id) ? id : `local_${taskHash(host)}`
+}
+
 export const taskRef = value => {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new PolicyError('INVALID_TASK_REFERENCE')
+  if (typeof value !== 'string' || !taskRefPattern.test(value)) throw new PolicyError('INVALID_TASK_REFERENCE')
   return value
 }
 const closed = (value, keys) => {

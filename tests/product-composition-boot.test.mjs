@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+import os, { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildRoutingEvidence } from '../.dsh-plugin/shared/routing-evidence.mjs'
 import { withProductIndependent } from './helpers/product-independent-composition.mjs'
@@ -125,6 +126,29 @@ test('the composition boots with the thread host and the web panel store', async
       await composition.dispose()
     }
   })
+})
+
+test('default machine IDs are stable task references even for non-identifier hostnames', async t => {
+  let host = 'work-station_1'
+  const mocked = t.mock.method(os, 'hostname', () => host)
+  syncBuiltinESMExports()
+  const boot = (name, machineId) => {
+    host = name
+    return withProductIndependent(({ composition }) => composition.machineId, {
+      productModules: { startBotProduct: (ctx, options) => startBotProduct(ctx, { ...options, machineId }) },
+    })
+  }
+  try {
+    assert.equal(await boot('work-station_1'), 'local-work-station_1')
+    const dotted = await boot('192.168.2.10')
+    assert.equal(await boot('192.168.2.10'), dotted)
+    assert.notEqual(await boot('192-168-2-10'), dotted)
+    assert.equal(await boot('host.invalid', 'custom-machine'), 'custom-machine')
+    await assert.rejects(boot('host.invalid', 'bad.id'), { code: 'INVALID_TASK_REFERENCE' })
+    for (const name of ['fe80::1', '工作站', 'a'.repeat(123)]) {
+      assert.match(await boot(name), /^[A-Za-z0-9_-]{1,128}$/)
+    }
+  } finally { mocked.mock.restore(); syncBuiltinESMExports() }
 })
 
 test('the composition boots, then tears the new stores down without throwing', async () => {
