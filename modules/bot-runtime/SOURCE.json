@@ -1345,8 +1345,8 @@
     {
       "path": "vendor/ds-bot/src/host/browser.js",
       "sourcePath": "ds-bot/src/host/browser.js",
-      "sha256": "7a1db818f91283486eabe20e3240631b3e4ba0b8d135769dc3754646f63e818e",
-      "gitBlob": "59d9b7d4a464af1deb95e7753a307fb1ee307c11",
+      "sha256": "d7a40c413e9b033c5970c7987ff538398485a5f6a4b590682330b91512619241",
+      "gitBlob": "014c3687848ce4a9764bd054b41c827c25c7a87a",
       "origin": "upstream"
     },
     {
@@ -1940,8 +1940,8 @@
     {
       "path": "vendor/ds-bot/test/browser-channel.test.js",
       "sourcePath": "ds-bot/test/browser-channel.test.js",
-      "sha256": "a9c5510b2bd7fb8e361abaab59b5a38ffd9803fe9bcd852789af599668d6fb6e",
-      "gitBlob": "b92421064108089903925799ee532c48c96d5aea",
+      "sha256": "5a1ab0e5e94ec1acd092122f6543a4ad28f6da05c907f7d4b134970f7ae887c2",
+      "gitBlob": "049002976096483ad23a8426e9622950012738c2",
       "origin": "upstream"
     },
     {
