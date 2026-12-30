@@ -119,3 +119,26 @@ test('Main authority metadata comes from the committed role list, never a Bot-su
   }, rooms: {} }, (bot, role) => { seen.push([bot.id, role.main]); return { tools: [], modelRoutes: [] } })
   assert.deepEqual(seen, [['a', true], ['b', false]])
 })
+
+test('ordinary operator tool calls use the committed Main grant, but task admission does not', async () => {
+  await withProductIndependent(async ({ ctx, product, bind }) => {
+    await bind('a', 'alpha', 'one')
+    const policy = ctx.get('botIntegrationPolicy')
+    const operator = { session: { id: 'ordinary-operator-session' } }
+    const result = await policy.run({ kind: 'tool', name: 'data', agent: operator }, async () => policy.activeIdentity())
+    assert.equal(result.botId, 'a')
+    assert.equal(result.owner, false)
+    assert.deepEqual(product.lifecycle.committedMainBotIds(), ['a'])
+    await assert.rejects(() => policy.run({ kind: 'task', name: 'execute', agent: operator }, async () => 'must not run'), { code: 'UNKNOWN_SUBJECT' })
+  })
+})
+
+test('operator passthrough can be disabled without changing bound Bot authority', async () => {
+  await withProductIndependent(async ({ ctx, bind }) => {
+    await bind('a', 'alpha', 'one')
+    const policy = ctx.get('botIntegrationPolicy')
+    const operator = { session: { id: 'ordinary-operator-session' } }
+    await assert.rejects(() => policy.run({ kind: 'tool', name: 'data', agent: operator }, async () => 'must not run'), { code: 'UNKNOWN_SUBJECT' })
+    assert.equal(ctx.get('operatorSubject')(), null)
+  }, { productConfig: { operatorPassthrough: { enabled: false } } })
+})

@@ -55,7 +55,7 @@ export function install(rt) {
     const throughSeq = Number(agent.session.seq) - 1
     let beforeSeq
     for (let pages = 0; throughSeq >= 0 && pages < maxPages; pages += 1) {
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address: { kind: 'session', sessionId },
         throughSeq,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),

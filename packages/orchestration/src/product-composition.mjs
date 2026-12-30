@@ -372,7 +372,8 @@ export function startBotProduct(ctx, options = {}) {
     try { return authority.describe(directory.forAgent(agent)).botId } catch { return null }
   })
   const ownerTools=[...PRODUCT_OWNER_READ_METHODS,...PRODUCT_OWNER_WRITE_METHODS].map(name=>`remote/${name}`)
-  const policy = createBotPolicy({ authority, directory, machineId, workspaceId,ownerGrant:{tools:ownerTools} })
+  const policy = createBotPolicy({ authority, directory, machineId, workspaceId,ownerGrant:{tools:ownerTools},
+    operatorSubject: () => operatorSubject() })
   ctx.provide('botIntegrationPolicy', policy)
   // Bot routing reads the same committed state everything else obeys: the Bot list, each Bot's
   // saved settings, and machine reachability from health. It never invents a candidate.

@@ -1,0 +1,11 @@
+--- a/src/host/chat-index.js
++++ b/src/host/chat-index.js
+@@ -55,7 +55,7 @@
+     const throughSeq = Number(agent.session.seq) - 1
+     let beforeSeq
+     for (let pages = 0; throughSeq >= 0 && pages < maxPages; pages += 1) {
+-      const page = await ctx.sessionController.page({
++      const page = await ctx.sessionController.events({
+         address: { kind: 'session', sessionId },
+         throughSeq,
+         ...(beforeSeq === undefined ? {} : { beforeSeq }),

@@ -23,7 +23,7 @@ async function withIntegratedSender(run) {
       const handle = await actual.context.agents.create({ sessionId, agentOptions: { provider: 'alpha', model: 'one' }, setup: context => { context.tools.restrict({ deny: context.tools.schemas().map(tool => tool.name) }) } })
       handles.push(handle); return { sessionId }
     }
-    ctx.sessionController.page = async ({ address, throughSeq, beforeSeq }) => {
+    ctx.sessionController.events = async ({ address, throughSeq, beforeSeq }) => {
       let events
       try { events = JSON.parse(await readFile(join(directory, address.sessionId + '.json'), 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error; events = [] }
       return { records: events.filter(event => event.seq <= throughSeq && (beforeSeq === undefined || event.seq < beforeSeq)).map(event => ({ event })), hasMore: false }

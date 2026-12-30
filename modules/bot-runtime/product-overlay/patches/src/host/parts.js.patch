@@ -86,7 +86,30 @@
      const owner = rt.groupOwners.get(sessionId)
      if (owner !== undefined) return { botId: owner.botId, roomId: owner.roomId }
      const roomId = rt.roomOwners.get(sessionId)
-@@ -1234,6 +1250,7 @@
+@@ -1203,8 +1219,9 @@
+     }
+   }
+ 
+-  ctx.on('agent/request-error', async (payload, next) => {
+-    const failure = payload.failure
++  ctx.on('agent/request-finish', async (payload, next) => {
++    const failure = payload.reason?.failure
++    if (payload.reason?.kind !== 'error' && payload.reason?.kind !== 'aborted') return next()
+     if (!STUCK_CODES.includes(failure?.code)) return next()
+     const decided = await next()
+     if (decided !== undefined || payload.signal?.aborted) return decided
+@@ -1218,8 +1235,8 @@
+     return undefined
+   }, { prepend: true })
+ 
+-  ctx.on('agent/request-error', async (payload, next) => {
+-    if (payload.failure?.code !== OVERFLOW || payload.signal?.aborted) return next()
++  ctx.on('agent/request-finish', async (payload, next) => {
++    if (payload.reason?.kind !== 'error' || payload.reason?.failure?.code !== OVERFLOW || payload.signal?.aborted) return next()
+     await rt.load()
+     const { agent } = payload
+     if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || !await canMakeRoom(agent)) return next()
+@@ -1234,6 +1251,7 @@
    // past it.
    async function checkContext(agent) {
      if (switches.has(agent.id) || freshParts.has(agent.id) || checking.has(agent.id) || readOnly()) return
@@ -94,3 +117,21 @@
      if (lastTurnEnd(agent)?.data?.reason?.kind === 'error') return
      const lines = await contextLines(agent.session)
      const tokens = tokensOf(agent.session)
+@@ -1408,7 +1426,7 @@
+     // An archived earlier part may have no live agent left; its stored events
+     // still page fine, so resolve failure only drops the live-session cap.
+     const agent = await rt.resolveAgent(part.sessionId).catch(() => undefined)
+-    const page = await ctx.sessionController.page({
++    const page = await ctx.sessionController.events({
+       address: { kind: 'session', sessionId: part.sessionId },
+       ...(agent ? { throughSeq: Number(agent.session.seq) - 1 } : {}),
+       ...(Number.isInteger(cursor?.beforeSeq) ? { beforeSeq: cursor.beforeSeq } : {}),
+@@ -1421,7 +1439,7 @@
+       // hold its own turn/start would lose their turn; walk back for it.
+       let before = events[0]?.seq
+       while (Number.isInteger(before) && seedTurn === undefined) {
+-        const back = await ctx.sessionController.page({
++        const back = await ctx.sessionController.events({
+           address: { kind: 'session', sessionId: part.sessionId },
+           beforeSeq: before,
+           maxMessages: EARLIER_PAGE,

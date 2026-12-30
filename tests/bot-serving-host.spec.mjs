@@ -332,7 +332,7 @@ function makeCompositionContext({ upstream, chunks }) {
         inbox: { nextStep: [], nextTurn: [], remove: () => false },
       } }),
       selectModel: async request => ({ selected: { provider: request.provider, model: request.model } }),
-      cancel: async () => ({}), prompt: async () => ({}), page: async () => ({ records: [], hasMore: false }),
+      cancel: async () => ({}), prompt: async () => ({}), events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [] },

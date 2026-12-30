@@ -168,7 +168,7 @@ export async function bootIndependentHost(t, {
       selectModel: async request => { host.selected.push(request); return { selected: { provider: request.provider, model: request.model } } },
       cancel: async request => { host.cancelled.push(['cancel', request.sessionId]); return {} },
       prompt: async request => { host.prompts.push(request); return {} },
-      page: async () => ({ records: [], hasMore: false }),
+      events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [] },

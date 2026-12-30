@@ -427,7 +427,12 @@ function registerUi(ctx) {
     name: 'main',
     key: ROUTER_PANEL,
     inject: () => ({
-      loadCatalog: () => ctx.remote.session.modelCatalog(),
+      // Harness 0.4 moved the model catalog from session/modelCatalog to
+      // models/catalog. Keep the older session route as a fallback so the
+      // routing-only edition continues to work on older Harness releases.
+      loadCatalog: () => typeof ctx.remote.models?.catalog === 'function'
+        ? ctx.remote.models.catalog()
+        : ctx.remote.session.modelCatalog(),
       ...(ROUTER_PACKAGE === '@ljwei-stak/dsh-model-route-bot'
         ? { openModelSetup: () => ctx.layout.selectPanel('bot-product-ai') } : {}),
       settingsScope,

@@ -38,6 +38,7 @@ function requestOf(record) {
   if (record.kind === 'daily') return { ...base, daily: { time: record.time, time_zone: record.timeZone } }
   if (record.kind === 'weekly') return { ...base, weekly: { time: record.time, time_zone: record.timeZone, weekdays: record.weekdays } }
   if (record.kind === 'cron') return { ...base, cron: { expression: record.expression, time_zone: record.timeZone } }
+  if (record.kind === 'rrule') return { ...base, rrule: record.rrule }
   return null
 }
 

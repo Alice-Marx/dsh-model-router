@@ -6,7 +6,15 @@
  // Scheduled tasks. DSH's schedule service stores each task with the Session it belongs
  // to and, when it is due, sends its prompt to that Session as a new message. This
  // module lists the team's tasks for Settings, creates and removes them there, and moves
-@@ -73,7 +75,7 @@
+@@ -36,6 +38,7 @@
+   if (record.kind === 'daily') return { ...base, daily: { time: record.time, time_zone: record.timeZone } }
+   if (record.kind === 'weekly') return { ...base, weekly: { time: record.time, time_zone: record.timeZone, weekdays: record.weekdays } }
+   if (record.kind === 'cron') return { ...base, cron: { expression: record.expression, time_zone: record.timeZone } }
++  if (record.kind === 'rrule') return { ...base, rrule: record.rrule }
+   return null
+ }
+ 
+@@ -73,7 +76,7 @@
    let service = null
  
    const attach = (sub) => {

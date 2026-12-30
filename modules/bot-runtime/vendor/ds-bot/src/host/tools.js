@@ -810,6 +810,10 @@ export function install(rt) {
     for (const def of rt.teamTools) {
       if (relayOnly && def.name !== 'group_relay') continue
       try {
+        // Harness 0.4 ignores the second argument; older Harness versions use
+        // `when` to hide team tools from text-only model routes. Keep passing it
+        // so both generations behave the same; 0.4 applies the filter through
+        // the scoped executor wrapper in modules/bot-runtime/index.mjs.
         const dispose = agent.ctx.tools.register(def, { when: ({ modelSelection }) => !rt.isTextOnlyModel?.(modelSelection) })
         if (typeof dispose === 'function') disposers.push(dispose)
         registered.push(def.name)
@@ -904,9 +908,8 @@ export function install(rt) {
     scoped.set(id, held)
     filterBotAssembly(agent, held)
     if (held.restricted === true || typeof agent.ctx?.tools?.restrict !== 'function') return
-    const served = typeof ctx.tools.schemas === 'function'
-      ? new Set(ctx.tools.schemas(agent).map(schema => schema.name))
-      : null
+    const listed = typeof ctx.tools.getAll === 'function' ? ctx.tools.getAll(agent) : typeof ctx.tools.schemas === 'function' ? ctx.tools.schemas(agent) : null
+    const served = listed === null ? null : new Set(listed.map(schema => schema.name))
     maskHiddenTools(agent, held, served)
   }
   // A new Bot, part, or group Session gets its Agent before ds-bot records it, so the
@@ -954,10 +957,11 @@ export function install(rt) {
     // every step.
     held.unlisted.clear()
     if ((assembled.tools ?? []).some(tool => tool.name === 'run_code')) return assembled
-    if (typeof ctx.tools?.schemas !== 'function') return assembled
+    if (typeof ctx.tools?.getAll !== 'function' && typeof ctx.tools?.schemas !== 'function') return assembled
     try {
       const wanted = new Set(pending)
-      const current = new Map(ctx.tools.schemas(agent).filter(schema => wanted.has(schema.name)).map(schema => [schema.name, schema]))
+      const listed = typeof ctx.tools.getAll === 'function' ? ctx.tools.getAll(agent) : ctx.tools.schemas(agent)
+      const current = new Map(listed.filter(schema => wanted.has(schema.name)).map(schema => [schema.name, schema]))
       let changed = false
       const tools = (assembled.tools ?? []).map((tool) => {
         const schema = current.get(tool.name)

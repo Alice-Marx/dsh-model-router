@@ -371,7 +371,7 @@ export function install(rt) {
     const events = []
     let beforeSeq
     for (let reached = false; !reached;) {
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address,
         throughSeq: through,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),

@@ -20,6 +20,7 @@
       "tests/attribution-chain.test.mjs",
       "tests/harness-*.test.mjs",
       "tests/desktop-compat.test.mjs",
+      "tests/ds-workspace-privacy.test.mjs",
       "tests/bot-attention.test.mjs",
       "tests/readme-math.test.mjs",
       "tests/remote-agent-build.test.mjs",

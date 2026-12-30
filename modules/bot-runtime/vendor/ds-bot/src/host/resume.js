@@ -299,7 +299,33 @@ export function install(rt) {
   // A Session's durable log, as DSH keeps it: what happened there, and what it said.
   // Undefined when this DSH cannot read it, or when the Session is gone.
   async function logOf(sessionId) {
-    const inspect = ctx.sessionController?.inspect
+    const controller = ctx.sessionController
+    if (typeof controller?.events === 'function') {
+      try {
+        const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+        const pages = []
+        let beforeSeq
+        for (let pageIndex = 0; pageIndex < 50; pageIndex += 1) {
+          const page = await controller.events({
+            address: { kind: 'session', sessionId },
+            ...(beforeSeq === undefined ? {} : { beforeSeq }),
+            maxMessages: 200,
+          }, signal)
+          const events = (page?.records ?? []).map(record => record.event).filter(Boolean)
+          if (events.length === 0) break
+          pages.unshift(events)
+          if (!page.hasMore) break
+          const first = events[0]?.seq
+          if (!Number.isInteger(first) || first <= 0 || (beforeSeq !== undefined && first >= beforeSeq)) break
+          beforeSeq = first
+        }
+        return pages.flat()
+      } catch {
+        return undefined
+      }
+    }
+    // Historical compatibility for a Host that exposed the old inspect probe.
+    const inspect = controller?.inspect
     if (typeof inspect !== 'function') return undefined
     const seen = await inspect(sessionId, AbortSignal.timeout(HISTORY_TIMEOUT_MS)).catch(() => undefined)
     return Array.isArray(seen?.events) ? seen.events : undefined

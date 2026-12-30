@@ -16,7 +16,7 @@ export const contractVersion = 1
 
 /** Names of the entries the Host exposes to the model under its selected tool registry. */
 export function hostToolNames(tools) {
-  const entries = typeof tools.schemas === 'function' ? tools.schemas() : tools.getAll()
+  const entries = typeof tools.getAll === 'function' ? tools.getAll() : tools.schemas()
   return entries.map(tool => tool.name)
 }
 

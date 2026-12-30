@@ -38,7 +38,7 @@ export function productContext() {
     connection: { fetch: { register() { return () => {} } }, admit: async () => null },
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async () => ({ sessionId: 'workspace' }) },
     sessionController: { create: async () => ({ sessionId: 'new-session' }), resolveAgent: async () => ({ agent: null }),
-      selectModel: async () => ({}), cancel: async () => ({}), prompt: async () => ({}), page: async () => ({ records: [], hasMore: false }) },
+      selectModel: async () => ({}), cancel: async () => ({}), prompt: async () => ({}), events: async () => ({ records: [], hasMore: false }) },
     sessionTitle: { rename: async () => {} }, sessions: { flush: async () => {}, messageProjections: [] },
     llm: {
       listProviders: () => [{ id: 'alpha' }, { id: 'beta' }],

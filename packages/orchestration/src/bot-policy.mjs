@@ -6,7 +6,7 @@ const OWNER_WORKBENCH_CALLS = new Set(['remote/startRun', 'remote/rerunStep'])
 const isOwnerWorkbench = frame => frame?.owner === true && OWNER_WORKBENCH_CALLS.has(frame.capability)
 
 /** One policy for model-originated tools and authenticated human RPC. */
-export function createBotPolicy({ authority, directory, machineId, workspaceId, ownerGrant = { tools: [] }, ttlMs = 120_000 }) {
+export function createBotPolicy({ authority, directory, machineId, workspaceId, ownerGrant = { tools: [] }, ttlMs = 120_000, operatorSubject = null }) {
   const owner = Object.freeze({})
   authority.register(owner, { ...ownerGrant, botId: 'host-owner' })
   const current = new AsyncLocalStorage()
@@ -15,7 +15,16 @@ export function createBotPolicy({ authority, directory, machineId, workspaceId, 
       if (call.invocation?.peer?.principal?.kind !== 'owner') throw new PolicyError('REMOTE_OWNER_REQUIRED')
       return { subject: owner, owner: true }
     }
-    return { subject: directory.forAgent(call.agent), owner: false }
+    try { return { subject: directory.forAgent(call.agent), owner: false } }
+    catch (error) {
+      // The operator's own Harness session is not a Bot Agent. Tool and command calls
+      // from that session may act as the committed Main Bot; task admission and model
+      // identity still require a bound Bot subject.
+      if (error?.code !== 'UNKNOWN_SUBJECT' || !['tool', 'command'].includes(call.kind) || typeof operatorSubject !== 'function') throw error
+      const subject = operatorSubject()
+      if (!subject) throw error
+      return { subject, owner: false }
+    }
   }
   const capability = call => `${call.kind}/${call.name}`
   const check = call => {

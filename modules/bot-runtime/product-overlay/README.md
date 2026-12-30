@@ -53,3 +53,6 @@ node scripts/check-upstream-parity.mjs [--source ../DS-Bot-upstream] [--diff]
 Harness 0.2.2 的 system-prompt assembly 先只返回 sections、随后由 SDK 附加工具。`src/host/tools.js` 的产品补丁兼容该阶段没有 `tools` 的结果；原 hidden-tool 执行 guard 保留，未直接修改上游 checkout。
 
 `src/host/schedules.js` 覆盖层引用产品自有 `../schedule-compat.mjs`，将0.2.1按Session的旧接口适配到0.2.2显式Host-wide Schedule API；新任务保留精确Session target，移动只读取该Session的active任务，删除验证target及expectedUpdatedAt。
+
+
+Harness 0.4.0-rc.2 兼容补丁：src/host/chat-index.js、src/host/parts.js、src/host/resume.js、src/host/usage.js 将已移除的 sessionController.page() / inspect 改为 sessionController.events() 分页；src/host/parts.js 将 gent/request-error 迁移到 gent/request-finish（读取 eason.failure）；src/host/folders.js 从工作区默认环境读取目录并保留旧版 workspace.path 回退；src/host/tools.js 使用 ctx.tools.getAll(agent) 枚举工具；src/host/schedules.js 在迁移任务时保留 rule 时间规则。src/host/folders.js 与 src/host/chat-index.js 之前是上游未打补丁的文件，现已作为产品覆盖层条目记录。

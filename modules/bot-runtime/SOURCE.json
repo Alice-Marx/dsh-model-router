@@ -43,7 +43,7 @@
     {
       "path": "src/host/tools.js",
       "kind": "patched",
-      "summary": "Adapts prompt assembly and hidden-tool restrictions to the Harness tool registries while retaining the execution guard.",
+      "summary": "Adapts prompt assembly, hidden-tool restrictions and scoped tool enumeration to the Harness tool registries while retaining the execution guard.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "902efc325fd21cd605e748f46ff0c3831f5ed6c6588265930b2f4610264f930a"
@@ -52,7 +52,7 @@
     {
       "path": "src/host/schedules.js",
       "kind": "patched",
-      "summary": "Adapts legacy per-Session schedules to the explicit Host-wide Schedule API in Harness 0.2.2 without changing task targets.",
+      "summary": "Adapts schedules to the explicit Host-wide Schedule API, preserving rrule timing when a task moves to a fresh Session.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "3818fea953dc7a766d7dcb738661a448a922f84ac42b8d434ac7fb83e09b9c65"
@@ -88,7 +88,7 @@
     {
       "path": "src/host/parts.js",
       "kind": "patched",
-      "summary": "Keeps the part steward off thread Sessions: a thread is not a part chain, so nothing condenses it or hands its input on to the Bot default chat.",
+      "summary": "Keeps the part steward off thread Sessions; adapts request-finish hooks and session history paging to DSH 0.4.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "f7a2e272f0296414075d2318d45cf58871fff3a22c1d3035707a75bec77ef619"
@@ -106,7 +106,7 @@
     {
       "path": "src/host/usage.js",
       "kind": "patched",
-      "summary": "Attributes a thread Session usage to its Bot through the shared sessionsOfBot list.",
+      "summary": "Attributes thread Session usage to its Bot and reads Session history through sessionController.events on DSH 0.4.",
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "3d4ff2168d7dfb726c2d5454f36eef58dec1c768b79c2c0c17f4192a34b2bbd7"
@@ -302,6 +302,33 @@
       "base": {
         "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
         "sha256": "20e7d13bdf844b5c99556d5ff2d9b278d127946467e5effb3373197b61d4ebd4"
+      }
+    },
+    {
+      "path": "src/host/chat-index.js",
+      "kind": "patched",
+      "summary": "Reads Bot chat history through sessionController.events on DSH 0.4.",
+      "base": {
+        "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
+        "sha256": "179bd5ab618b71312143ad9702f16510d294c066adc52b84bc0429471f8974d0"
+      }
+    },
+    {
+      "path": "src/host/folders.js",
+      "kind": "patched",
+      "summary": "Reads workspace directories from the default environment on DSH 0.4 while retaining legacy workspace.path fallback.",
+      "base": {
+        "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
+        "sha256": "c8562db9f83ca10c3320580a28fbafc61fea881508550dbdca7bbef63eed6f15"
+      }
+    },
+    {
+      "path": "src/host/resume.js",
+      "kind": "patched",
+      "summary": "Reads a Session log through sessionController.events paging on DSH 0.4 so interrupted work can be reconciled.",
+      "base": {
+        "commit": "71d344bf193f3f18185f25de3d8e5c483046910a",
+        "sha256": "a06e130d60292eb6ccf72157750af81736bb84cb9bbb850a66535f6cc02aa3ea"
       }
     }
   ],
@@ -1429,9 +1456,9 @@
     {
       "path": "vendor/ds-bot/src/host/chat-index.js",
       "sourcePath": "ds-bot/src/host/chat-index.js",
-      "sha256": "179bd5ab618b71312143ad9702f16510d294c066adc52b84bc0429471f8974d0",
-      "gitBlob": "cc55e54c15b6f24f14fabb48e65b7e434380e461",
-      "origin": "upstream"
+      "sha256": "6bfc102945926f02bc780548a0ddb22ce322388213eb5316379b8e189b87aa0a",
+      "gitBlob": "4d432621ecca58d05f7aa0617f1a9afbd607b580",
+      "origin": "overlay"
     },
     {
       "path": "vendor/ds-bot/src/host/connectors.js",
@@ -1485,9 +1512,9 @@
     {
       "path": "vendor/ds-bot/src/host/folders.js",
       "sourcePath": "ds-bot/src/host/folders.js",
-      "sha256": "c8562db9f83ca10c3320580a28fbafc61fea881508550dbdca7bbef63eed6f15",
-      "gitBlob": "0b0240668ea8040d6c8f5a3344293f473ea1ac11",
-      "origin": "upstream"
+      "sha256": "9721b752e6676f61e2b83b82ea0a386dc43c35271a217298de12d506d748b360",
+      "gitBlob": "bf261b069df4b1965d74092b91d6dc622da7bc22",
+      "origin": "overlay"
     },
     {
       "path": "vendor/ds-bot/src/host/goal-skills.js",
@@ -1576,8 +1603,8 @@
     {
       "path": "vendor/ds-bot/src/host/parts.js",
       "sourcePath": "ds-bot/src/host/parts.js",
-      "sha256": "a8838e607ba61b65b2e776b2f1586c3ca6a28112551585ee895826f555a5ac41",
-      "gitBlob": "ded9f132b41086a6a1682b6c2e1aaa8f186d38eb",
+      "sha256": "6050013a58278b480d1fa11c722a8e76136b21c6a03a34e83bd7fffc5f769601",
+      "gitBlob": "89c042a7feeca19c420667587d4fb57b60647889",
       "origin": "overlay"
     },
     {
@@ -1618,9 +1645,9 @@
     {
       "path": "vendor/ds-bot/src/host/resume.js",
       "sourcePath": "ds-bot/src/host/resume.js",
-      "sha256": "a06e130d60292eb6ccf72157750af81736bb84cb9bbb850a66535f6cc02aa3ea",
-      "gitBlob": "d640c6dd988e8dc5b9435b6464a251d6c4e462cd",
-      "origin": "upstream"
+      "sha256": "0a7eadc445e0f60b7a21df87545657ded6715408dce2611de333a3d03ae32873",
+      "gitBlob": "c69ae7353537c38a682794405f930b8d1ceb0177",
+      "origin": "overlay"
     },
     {
       "path": "vendor/ds-bot/src/host/roster.js",
@@ -1632,8 +1659,8 @@
     {
       "path": "vendor/ds-bot/src/host/schedules.js",
       "sourcePath": "ds-bot/src/host/schedules.js",
-      "sha256": "43342b6116689b8b8701a84e84bfade228526c1808ede01f640ba265a1a9125e",
-      "gitBlob": "4f3bf48773518a90f250137b29ed617921543190",
+      "sha256": "da3d8700f6e776e2262555473bd5389add447186e67b4c136c1e3dca2caa18b7",
+      "gitBlob": "39750b0f340c2fafbf4e23f4bcf96655e389044f",
       "origin": "overlay"
     },
     {
@@ -1702,8 +1729,8 @@
     {
       "path": "vendor/ds-bot/src/host/tools.js",
       "sourcePath": "ds-bot/src/host/tools.js",
-      "sha256": "ccce5b06e434fdf0d68efa87a2c8cef4bba5e2c894bf93650573be1c61799eab",
-      "gitBlob": "6737467f4e68bcdb331c45108d8fa758c104a562",
+      "sha256": "71d696c02468a71d49c26d0c80d27791fdac8015925172337783db759c58c33e",
+      "gitBlob": "0069abd399355f6a6a718f66a07dab5a11c640ee",
       "origin": "overlay"
     },
     {
@@ -1723,8 +1750,8 @@
     {
       "path": "vendor/ds-bot/src/host/usage.js",
       "sourcePath": "ds-bot/src/host/usage.js",
-      "sha256": "db255f1628b0b20403f495fcc853bdfc66e1525257ff4ab0e0dbea854c14452f",
-      "gitBlob": "d2ad4a4de07126fbee886cdae0962ebc2dee9a06",
+      "sha256": "b43803253293697e610e7ccabbeda9d155387e17feff1f8a1e9b60671867d0f5",
+      "gitBlob": "280f309eff6d55961f7415a7c7cc6a57c4ed78ac",
       "origin": "overlay"
     },
     {

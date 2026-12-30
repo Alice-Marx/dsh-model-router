@@ -1219,8 +1219,9 @@ export function install(rt) {
     }
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
-    const failure = payload.failure
+  ctx.on('agent/request-finish', async (payload, next) => {
+    const failure = payload.reason?.failure
+    if (payload.reason?.kind !== 'error' && payload.reason?.kind !== 'aborted') return next()
     if (!STUCK_CODES.includes(failure?.code)) return next()
     const decided = await next()
     if (decided !== undefined || payload.signal?.aborted) return decided
@@ -1234,8 +1235,8 @@ export function install(rt) {
     return undefined
   }, { prepend: true })
 
-  ctx.on('agent/request-error', async (payload, next) => {
-    if (payload.failure?.code !== OVERFLOW || payload.signal?.aborted) return next()
+  ctx.on('agent/request-finish', async (payload, next) => {
+    if (payload.reason?.kind !== 'error' || payload.reason?.failure?.code !== OVERFLOW || payload.signal?.aborted) return next()
     await rt.load()
     const { agent } = payload
     if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || !await canMakeRoom(agent)) return next()
@@ -1425,7 +1426,7 @@ export function install(rt) {
     // An archived earlier part may have no live agent left; its stored events
     // still page fine, so resolve failure only drops the live-session cap.
     const agent = await rt.resolveAgent(part.sessionId).catch(() => undefined)
-    const page = await ctx.sessionController.page({
+    const page = await ctx.sessionController.events({
       address: { kind: 'session', sessionId: part.sessionId },
       ...(agent ? { throughSeq: Number(agent.session.seq) - 1 } : {}),
       ...(Number.isInteger(cursor?.beforeSeq) ? { beforeSeq: cursor.beforeSeq } : {}),
@@ -1438,7 +1439,7 @@ export function install(rt) {
       // hold its own turn/start would lose their turn; walk back for it.
       let before = events[0]?.seq
       while (Number.isInteger(before) && seedTurn === undefined) {
-        const back = await ctx.sessionController.page({
+        const back = await ctx.sessionController.events({
           address: { kind: 'session', sessionId: part.sessionId },
           beforeSeq: before,
           maxMessages: EARLIER_PAGE,

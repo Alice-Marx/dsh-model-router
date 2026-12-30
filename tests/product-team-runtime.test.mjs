@@ -67,7 +67,7 @@ test('actual installed AgentLoop target correlates its real session events and f
       handles.push(handle)
       return { sessionId }
     }
-    ctx.sessionController.page = async ({ address, throughSeq, beforeSeq }) => {
+    ctx.sessionController.events = async ({ address, throughSeq, beforeSeq }) => {
       const sessionId = address.sessionId
       const handle = handles.find(handle => handle.agent.session.id === sessionId)
       if (!handle) return { records: [], hasMore: false }
@@ -103,7 +103,7 @@ test('actual installed AgentLoop resumes the original integrated thread without 
       const handle = await actual.context.agents.create({ sessionId, agentOptions: { provider: 'alpha', model: 'one' }, setup: ctx => { ctx.tools.restrict({ deny: ctx.tools.schemas().map(tool => tool.name) }) } })
       handles.push(handle); return { sessionId }
     }
-    ctx.sessionController.page = async ({ address, throughSeq, beforeSeq }) => {
+    ctx.sessionController.events = async ({ address, throughSeq, beforeSeq }) => {
       let events
       try { events = JSON.parse(await readFile(join(eventDir, `${address.sessionId}.json`), 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error; events = [] }
       return { records: events.filter(event => event.seq <= throughSeq && (beforeSeq === undefined || event.seq < beforeSeq)).map(event => ({ event })), hasMore: false }

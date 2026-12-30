@@ -9,3 +9,12 @@
      }
      for (const room of Object.values(state.rooms)) {
        for (const sessionId of [rt.sessionOfRoom(room), ...(room.parts ?? []).map(segment => segment.sessionId)].filter(Boolean)) owners.set(sessionId, { owner: `room:${room.id}`, name: room.name })
+@@ -371,7 +371,7 @@
+     const events = []
+     let beforeSeq
+     for (let reached = false; !reached;) {
+-      const page = await ctx.sessionController.page({
++      const page = await ctx.sessionController.events({
+         address,
+         throughSeq: through,
+         ...(beforeSeq === undefined ? {} : { beforeSeq }),

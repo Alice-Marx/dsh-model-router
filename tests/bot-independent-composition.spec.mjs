@@ -53,7 +53,7 @@ function makeContext() {
     workspaceRegistry: { get: () => undefined, resolveByPath: async () => undefined, create: async () => ({ sessionId: 'w' }) },
     sessionController: {
       create: async () => ({ sessionId: 'sess' }), resolveAgent: async () => ({ agent: null }),
-      selectModel: async () => ({}), cancel: async () => ({}), prompt: async () => ({}), page: async () => ({ records: [], hasMore: false }),
+      selectModel: async () => ({}), cancel: async () => ({}), prompt: async () => ({}), events: async () => ({ records: [], hasMore: false }),
     },
     sessionTitle: { rename: async () => {} },
     sessions: { flush: async () => {}, messageProjections: [] },
