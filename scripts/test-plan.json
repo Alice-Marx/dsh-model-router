@@ -138,6 +138,7 @@
       "tests/native-official-tools.test.mjs",
       "tests/bot-official-execution.test.mjs",
       "tests/product-official-tools.test.mjs",
+      "tests/router-authority-reload.test.mjs",
       "tests/binding-editor.integration.test.mjs",
       "tests/product-binding-inspect.test.mjs",
       "tests/ui-host-namespace.native.mjs",

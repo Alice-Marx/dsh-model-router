@@ -21,17 +21,35 @@ import { taskTextProblem } from './task-executors.mjs'
 // ---------------------------------------------------------------------------
 // Router runtime state: health cache, run ledger, budget and ratings.
 
-let routerState = null
-let stateAuthorityInstalled = false
+let routerState
+let releaseAuthority = null
+let quotaTracker = null
 
 /** Trusted bootstrap migration only; never accepts a store from a wire request. */
 export function installRouterStateStore(store) {
-  if(stateAuthorityInstalled||store?.kind!=='sqlite-router-state'||!['read','update','saveQuota','saveHealth','appendRun','updateRun'].every(key=>typeof store[key]==='function'))throw new Error('ROUTER_STATE_AUTHORITY_ALREADY_SET_OR_INVALID')
-  routerState=store;stateAuthorityInstalled=true
+  if (releaseAuthority || store?.kind !== 'sqlite-router-state'
+    || !['read', 'update', 'saveQuota', 'saveHealth', 'appendRun', 'updateRun'].every(key => typeof store[key] === 'function')) {
+    throw new Error('ROUTER_STATE_AUTHORITY_ALREADY_SET_OR_INVALID')
+  }
+  routerState = store
+  quotaTracker = null
+  // Cordis reuses this module across activations. Only this registration's
+  // disposer may retire it, even if another activation uses the same store.
+  const release = () => {
+    if (releaseAuthority !== release) return
+    releaseAuthority = null
+    routerState = null
+    quotaTracker = null
+  }
+  releaseAuthority = release
+  return release
 }
 
 /** Persistent Host state (DSH home). Tests point DSH_HOME at a temp dir before the first call. */
 export function routerStateStore() {
+  // Only a fresh router-only host may initialize JSON. Late Bot callbacks
+  // during a restart must never fall back to the pre-migration ledger.
+  if (routerState === null) throw new Error('ROUTER_STORE_CLOSED')
   routerState ??= createRouterState()
   return routerState
 }
@@ -64,15 +82,21 @@ export async function hydrateHealth() {
 }
 
 // Subscription quota: which subscriptions hit their limit, and until when.
-let quotaTracker = null
 function quotaStore() {
-  quotaTracker ??= createQuotaTracker({ persist: (snapshot, change) => routerStateStore().saveQuota(snapshot, change) })
+  if (!quotaTracker) {
+    const store = routerStateStore()
+    const authority = releaseAuthority
+    quotaTracker = createQuotaTracker({ persist: (snapshot, change) => {
+      if (authority === releaseAuthority) return store.saveQuota(snapshot, change)
+    } })
+  }
   return quotaTracker
 }
 async function hydrateQuota() {
+  const tracker = quotaStore()
   const saved = await savedState()
-  quotaStore().sync(saved.quota)
-  return quotaStore()
+  tracker.sync(saved.quota)
+  return tracker
 }
 
 /** Current quota marks after adopting other processes' changes (workbench and tests). */
@@ -170,6 +194,7 @@ const readAuthState = async path => {
 
 /** 开箱体检: install, version and login state for every registry tool. */
 export async function toolHealthReport({ fresh = false, runner = defaultRunner, latest = latestVersions, probeTools = probeAllTools } = {}) {
+  const authority = releaseAuthority
   // Latest-version lookups run alongside the probes; failures are non-fatal (offline-safe).
   const preferences = installPreferences()
   const [probes, latestById] = await Promise.all([
@@ -177,6 +202,7 @@ export async function toolHealthReport({ fresh = false, runner = defaultRunner, 
     latest.lookupAll(OFFICIAL_TOOLS, { preferences }).catch(() => ({})),
   ])
   const report = await runHealthCheck(probes, { runner, home: homedir(), exists: fileExists, readAuthState, latest: latestById })
+  if (authority !== releaseAuthority) return report
   healthCache.remember(report)
   try { await routerStateStore().saveHealth(report) } catch { /* the cache still serves this process */ }
   return report

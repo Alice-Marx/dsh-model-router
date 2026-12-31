@@ -98,24 +98,28 @@ export function start(ctx, config, { installRouterStateStore, executeConfiguredA
     && ['llm', 'tools', 'systemPrompt', 'sessionController', 'sessions', 'sessionTitle', 'workspaceRegistry', 'connection']
       .every(name => { try { return ctx.get(name) !== undefined } catch { return false } })
   if (typeof ctx?.provide === 'function' && typeof ctx?.effect === 'function') assertMigrationStartupAllowed({ home: resolveStateHome() })
-  let deferredRouterState = null
-  if (productHost && ctx.get('botIntegrationPolicy') === undefined) {
-    const storageFile = join(resolveStateHome(), 'model-router', 'orchestration.sqlite')
-    deferredRouterState = createDeferredRouterState({ file: storageFile })
-    installRouterStateStore(deferredRouterState.state)
-  }
-  // The one serving admission, published before the runtime exists: the integrated stream and
-  // the independent runtime both take their lease from it, so "is this Bot being served" has one
-  // answer in one Host.
-  let serving = null
-  if (productHost) {
-    serving = createBotServing({ modeOf: runtimeModeOf(ctx) })
-    try { ctx.provide('botServing', serving) } catch { serving = servingOf(ctx) ?? serving }
-  }
   let botProduct
+  let deferredRouterState = null
+  let releaseState
   const taskCli = (() => { const value = config?.taskCli; return (typeof value === 'function' ? value() : value) ?? null })()
   const conversationEngines = (() => { const value = config?.conversationEngines; return (typeof value === 'function' ? value() : value) ?? [] })()
   try {
+    if (productHost && ctx.get('botIntegrationPolicy') === undefined) {
+      const storageFile = join(resolveStateHome(), 'model-router', 'orchestration.sqlite')
+      deferredRouterState = createDeferredRouterState({ file: storageFile })
+      releaseState = installRouterStateStore(deferredRouterState.state)
+      // Cordis runs separate effects in parallel. Keep the registration until
+      // this product has finished draining its writers and closing SQLite.
+      ctx.effect(() => async () => {
+        try { await botProduct?.dispose() } finally { releaseState() }
+      }, 'model-router-galgame: bot product')
+    }
+    // Publish the shared serving admission only after acquiring the store.
+    // A rejected concurrent activation must not change the running Bot's services.
+    if (productHost) {
+      const serving = createBotServing({ modeOf: runtimeModeOf(ctx) })
+      try { ctx.provide('botServing', serving) } catch { /* an existing service takes precedence */ }
+    }
     botProduct = productHost ? startBotProduct(ctx, { config, accountStream: createDiagnosticAccountStream(),
       deferredRouterState, storageFile: deferredRouterState?.state.file, legacyFile: defaultStatePath(),
       // N09: the managed Task runner reuses this plugin's own execution entries,
@@ -130,10 +134,8 @@ export function start(ctx, config, { installRouterStateStore, executeConfiguredA
       runtimeConfig: normalizeBotRuntimeConfig(config?.botRuntime) }) : null
   } catch (error) {
     deferredRouterState?.reject(error)
+    releaseState?.()
     throw error
-  }
-  if (botProduct) {
-    ctx.effect(() => async () => { await botProduct.dispose() }, 'model-router-galgame: bot product')
   }
   return botProduct
 }
