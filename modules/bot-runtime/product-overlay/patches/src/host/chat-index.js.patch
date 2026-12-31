@@ -1,11 +1,158 @@
 --- a/src/host/chat-index.js
 +++ b/src/host/chat-index.js
-@@ -55,7 +55,7 @@
-     const throughSeq = Number(agent.session.seq) - 1
-     let beforeSeq
-     for (let pages = 0; throughSeq >= 0 && pages < maxPages; pages += 1) {
+@@ -11,6 +11,7 @@
+ import { join } from 'node:path'
+ import { ANCHOR_LINE_MAX, HISTORY_PAGE, HISTORY_PAGES_MAX, HISTORY_TIMEOUT_MS, OWN_CHAT_BRIEF, OWN_CHAT_LINE_MAX, OWN_CHAT_READ, OWN_CHAT_SEARCH } from './constants.js'
+ import { excerpt } from './text.js'
++import { historyPages, liveCursor, liveSession } from '../../../../session-compat.mjs'
+ 
+ const INDEX_VERSION = 3
+ const AROUND_LINES = 6
+@@ -48,27 +49,28 @@
+   const indexPath = join(home, 'chat-index.sqlite')
+   let chatIndex
+   let indexOpening
++  let disposed = false
+ 
+   // A Session's events from newest to oldest, also for an archived part.
+-  async function* eventsBackwards(sessionId, signal, maxPages = HISTORY_PAGES_MAX) {
+-    const agent = await rt.resolveAgent(sessionId)
+-    const throughSeq = Number(agent.session.seq) - 1
+-    let beforeSeq
+-    for (let pages = 0; throughSeq >= 0 && pages < maxPages; pages += 1) {
 -      const page = await ctx.sessionController.page({
-+      const page = await ctx.sessionController.events({
-         address: { kind: 'session', sessionId },
-         throughSeq,
-         ...(beforeSeq === undefined ? {} : { beforeSeq }),
+-        address: { kind: 'session', sessionId },
+-        throughSeq,
+-        ...(beforeSeq === undefined ? {} : { beforeSeq }),
+-        maxMessages: HISTORY_PAGE,
+-      }, signal)
+-      const events = page.records.map(record => record.event)
+-      for (let index = events.length - 1; index >= 0; index -= 1) yield events[index]
+-      if (!page.hasMore || events.length === 0) return
+-      beforeSeq = events[0].seq
++  async function* eventsBackwards(sessionId, signal, maxPages = HISTORY_PAGES_MAX, afterSeq = -1) {
++    const throughSeq = liveCursor(liveSession(ctx, sessionId))
++    if (throughSeq !== undefined && throughSeq <= afterSeq) return
++    const request = {
++      address: { kind: 'session', sessionId },
++      ...(throughSeq === undefined ? {} : { throughSeq }),
++      maxMessages: HISTORY_PAGE,
+     }
++    for await (const { events } of historyPages(ctx.sessionController, request, signal, { maxPages })) {
++      for (let index = events.length - 1; index >= 0; index -= 1) {
++        if (events[index].seq <= afterSeq) return
++        yield events[index]
++        if (events[index].seq === afterSeq + 1) return
++      }
++    }
+   }
+ 
+   function openIndex() {
++    if (disposed) return Promise.resolve(null)
+     if (chatIndex !== undefined) return Promise.resolve(chatIndex)
+     const opening = indexOpening ??= (async () => {
+       let DatabaseSync
+@@ -79,13 +81,22 @@
+         rt.warn('ds-bot: no chat index, read_own_chat scans the logs: %s', error)
+         return null
+       }
+-      // A damaged file is rebuilt from the logs once.
++      // Desktop and Web can share this file. A lock or a permission error is
++      // never a reason to delete the other process's index.
+       for (const fresh of [false, true]) {
++        if (disposed) return null
+         try {
+-          if (fresh) await unlink(indexPath).catch(() => {})
++          if (fresh) {
++            for (const suffix of ['', '-wal', '-shm']) {
++              await unlink(indexPath + suffix).catch(error => { if (error.code !== 'ENOENT') throw error })
++            }
++          }
++          if (disposed) return null
+           return createIndex(new DatabaseSync(indexPath))
+         } catch (error) {
+-          if (fresh) rt.warn('ds-bot: no chat index, read_own_chat scans the logs: %s', error)
++          if (!fresh && [11, 26].includes(error?.errcode & 255)) continue // SQLITE_CORRUPT, SQLITE_NOTADB
++          rt.warn('ds-bot: no chat index, read_own_chat scans the logs: %s', error)
++          return null
+         }
+       }
+       return null
+@@ -95,7 +106,9 @@
+         index?.db.close()
+         return null
+       }
+-      return chatIndex = index
++      indexOpening = undefined
++      if (index !== null) chatIndex = index
++      return index
+     })
+     return opening
+   }
+@@ -125,6 +138,7 @@
+     }
+   }
+   ctx.effect(() => () => {
++    disposed = true
+     chatIndex?.db.close()
+     chatIndex = undefined
+     indexOpening = undefined
+@@ -140,33 +154,41 @@
+       const mark = index.mark.get(part.sessionId)
+       if (mark?.sealed) return
+       const through = mark?.through ?? -1
+-      const events = []
+-      for await (const event of eventsBackwards(part.sessionId, AbortSignal.timeout(INDEX_TIMEOUT_MS), Infinity)) {
+-        if (event.seq <= through) break
+-        events.push(event)
++      // Retain searchable text, never whole tool payloads, attachments or streams.
++      const entries = []
++      let last = through
++      let oldest
++      let turn
++      for await (const event of eventsBackwards(part.sessionId, AbortSignal.timeout(INDEX_TIMEOUT_MS), Infinity, through)) {
++        if (index !== chatIndex) return
++        last = Math.max(last, event.seq)
++        oldest = event.seq
++        if (event.type === 'turn/start') turn ??= event.seq
++        const entry = rt.historyEntry(event, false)
++        if (entry !== undefined) entries.push({ entry, seq: event.seq, time: event.time ?? 0 })
+       }
+-      if (events.length > 0 && events.at(-1).seq !== through + 1) throw new Error(`the history of ${part.sessionId} came back with a gap`)
+-      events.reverse()
++      if (oldest !== undefined && oldest !== through + 1) throw new Error(`the history of ${part.sessionId} came back with a gap`)
+       if (index !== chatIndex) return
+       let keep = mark ? mark.keep === 1 : false
+-      let turn = mark?.turn ?? -1
+       const seal = part.endedAt !== undefined && Date.now() - part.endedAt > SEAL_AFTER_MS
+-      index.db.exec('BEGIN')
++      if (last === through && !seal) return
++      index.db.exec('BEGIN IMMEDIATE')
+       try {
+-        let last = through
+-        for (const event of events) {
+-          last = event.seq
+-          if (event.type === 'turn/start') turn = event.seq
+-          const entry = rt.historyEntry(event, false)
+-          if (entry === undefined) continue
++        // Another Host may have caught up while we were awaiting a page.
++        const current = index.mark.get(part.sessionId)
++        if ((current?.through ?? -1) !== through || current?.sealed) {
++          index.db.exec('ROLLBACK')
++          return
++        }
++        for (const { entry, seq, time } of entries.reverse()) {
+           if (entry.answer) {
+-            if (keep) index.insert.run(entry.text, part.sessionId, event.seq, event.time ?? 0, 'you')
++            if (keep) index.insert.run(entry.text, part.sessionId, seq, time, 'you')
+             continue
+           }
+           keep = entry.keepAnswers
+-          if (entry.text !== '') index.insert.run(entry.text, part.sessionId, event.seq, event.time ?? 0, entry.who)
++          if (entry.text !== '') index.insert.run(entry.text, part.sessionId, seq, time, entry.who)
+         }
+-        index.setMark.run(part.sessionId, last, keep ? 1 : 0, seal ? 1 : 0, turn)
++        index.setMark.run(part.sessionId, last, keep ? 1 : 0, seal ? 1 : 0, turn ?? mark?.turn ?? -1)
+         index.db.exec('COMMIT')
+       } catch (error) {
+         index.db.exec('ROLLBACK')

@@ -54,5 +54,16 @@ Harness 0.2.2 的 system-prompt assembly 先只返回 sections、随后由 SDK �
 
 `src/host/schedules.js` 覆盖层引用产品自有 `../schedule-compat.mjs`，将0.2.1按Session的旧接口适配到0.2.2显式Host-wide Schedule API；新任务保留精确Session target，移动只读取该Session的active任务，删除验证target及expectedUpdatedAt。
 
+## Harness 0.4.0-rc.2 和长会话
 
-Harness 0.4.0-rc.2 兼容补丁：src/host/chat-index.js、src/host/parts.js、src/host/resume.js、src/host/usage.js 将已移除的 sessionController.page() / inspect 改为 sessionController.events() 分页；src/host/parts.js 将 gent/request-error 迁移到 gent/request-finish（读取 eason.failure）；src/host/folders.js 从工作区默认环境读取目录并保留旧版 workspace.path 回退；src/host/tools.js 使用 ctx.tools.getAll(agent) 枚举工具；src/host/schedules.js 在迁移任务时保留 rule 时间规则。src/host/folders.js 与 src/host/chat-index.js 之前是上游未打补丁的文件，现已作为产品覆盖层条目记录。
+产品继续固定 DS Bot 0.2.7。参考 [DS Bot 0.5.0 的会话接口](https://github.com/Fei-Craft/DS-Bot/blob/v0.5.0/ds-bot/src/host/services.js) 和[历史索引](https://github.com/Fei-Craft/DS-Bot/blob/v0.5.0/ds-bot/src/host/chat-index.js)，将下列行为接入现有工作区。
+
+- `../session-compat.mjs` 优先调用 `sessionController.events()`，缺少该方法时使用旧版 `page()`。只有两者都缺失时，重启恢复才会尝试旧版 `inspect()`。请求失败或取消会终止当前读取。
+- `parts.js` 同时处理旧版 `agent/request-error` 和新版 `agent/request-finish` 的失败信息。线程保持独立，归档翻页和搜索直接读取存储的事件。
+- `chat-index.js` 跳过未变化的活动会话。索引暂时被占用时直接读日志，之后重试打开索引。只有 SQLite 明确报告文件损坏时才重建。
+- `resume.js` 找到目标交换的起点或已送达的回复后停止翻页。无法核实投递时保留待核对状态，避免重发已完成的工作。
+- `usage.js` 跨页只保留计量字段。历史分段和线程都按所属 Bot 归集。目录变更只检查活动会话。私有 Bot 的每个会话 ID 分别参与访问检查。
+- `folders.js` 从默认环境读取工作目录，旧版可回退到 `workspace.path`。`tools.js` 优先使用 `ctx.tools.getAll(agent)`。`schedules.js` 迁移时保留 `rrule`。
+- `channel.js` 将请求取消信号传给 `browser.js`。浏览器长轮询上限为两秒，取消时立即释放。覆盖层同时记录了原有的长轮询改动和测试。
+
+在仓库根目录执行 `node --test tests/session-compat.test.mjs` 验证上述会话行为。用 `node scripts/sync-ds-bot.mjs --check --source ../DS-Bot-upstream` 核对固定来源和补丁。

@@ -149,9 +149,12 @@ export function install(rt) {
     return path
   }
 
-  // Every Session of a Bot: its own chat and its conversation in each of its groups.
-  const sessionsOfBot = botId => [rt.chatOf(botId), ...Object.values(state.rooms)
-    .filter(room => room.members.includes(botId)).map(room => room.sessions?.[botId])].filter(Boolean)
+  // Folder approval checks active Sessions only. Do not replace the store's full
+  // ownership index, which also includes archived parts and threads.
+  const folderSessionsOfBot = botId => [...new Set([rt.chatOf(botId),
+    ...rt.threadsOf(botId).filter(thread => thread.archivedAt == null).map(thread => thread.sessionId),
+    ...Object.values(state.rooms).filter(room => room.members.includes(botId)).map(room => room.sessions?.[botId]),
+  ].filter(Boolean))]
 
   // A folder outside the team workspace widens where a Bot may write, so a Bot that
   // sets one for Bots whose writes are bounded by their folder asks the user first.
@@ -231,5 +234,5 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { teamFolder, defaultTeamFolder, workDirOf, sessionFolder, isFolder, real, realBeyond, folderAt, cleanWorkDir, workFolder, inData, setTeamWorkspace, sessionsOfBot, approveFolder, folderEndpoint })
+  Object.assign(rt, { teamFolder, defaultTeamFolder, workDirOf, sessionFolder, isFolder, real, realBeyond, folderAt, cleanWorkDir, workFolder, inData, setTeamWorkspace, folderSessionsOfBot, approveFolder, folderEndpoint })
 }

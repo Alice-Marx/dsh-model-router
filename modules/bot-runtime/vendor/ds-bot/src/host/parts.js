@@ -17,6 +17,7 @@
 import { randomUUID } from 'node:crypto'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { openTurnAt } from './btw.js'
+import { historyPages, liveCursor, liveSession, onRequestFailure, readHistoryPage } from '../../../../session-compat.mjs'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, REPLY_KIND, SOURCE_KIND } from './constants.js'
 import { parseReplies, stackReplies } from '../shared/group-replies.js'
 import { CHECKPOINT_PROMPT, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, linesFor, parseDecision, stewardRequest } from './steward.js'
@@ -1219,32 +1220,31 @@ export function install(rt) {
     }
   }
 
-  ctx.on('agent/request-finish', async (payload, next) => {
-    const failure = payload.reason?.failure
-    if (payload.reason?.kind !== 'error' && payload.reason?.kind !== 'aborted') return next()
+  onRequestFailure(ctx, async (payload, next) => {
+    const { failure } = payload
     if (!STUCK_CODES.includes(failure?.code)) return next()
     const decided = await next()
     if (decided !== undefined || payload.signal?.aborted) return decided
     await rt.load()
     const { agent } = payload
-    if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || rescued.get(agent.id) === 'bare') return decided
+    if (!rt.isBotSession(agent.id) || placeOf(agent.id) === undefined || switches.has(agent.id) || readOnly() || rescued.get(agent.id) === 'bare') return decided
     const entry = rt.liveOf(agent.id)
     entry.switched = true
     // The latest messages carried into a rescued part may be what breaks the request.
     startSwitch(agent, { resume: true, info: entry.info, joined: [...(entry.joined ?? [])], overflow: true, failed: failure.code, bare: rescued.has(agent.id) })
     return undefined
-  }, { prepend: true })
+  })
 
-  ctx.on('agent/request-finish', async (payload, next) => {
-    if (payload.reason?.kind !== 'error' || payload.reason?.failure?.code !== OVERFLOW || payload.signal?.aborted) return next()
+  onRequestFailure(ctx, async (payload, next) => {
+    if (payload.failure?.code !== OVERFLOW || payload.reason?.kind === 'aborted' || payload.signal?.aborted) return next()
     await rt.load()
     const { agent } = payload
-    if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || !await canMakeRoom(agent)) return next()
+    if (!rt.isBotSession(agent.id) || placeOf(agent.id) === undefined || switches.has(agent.id) || readOnly() || !await canMakeRoom(agent)) return next()
     const entry = rt.liveOf(agent.id)
     entry.switched = true
     startSwitch(agent, { resume: true, info: entry.info, joined: [...(entry.joined ?? [])], overflow: true })
     return undefined
-  }, { prepend: true })
+  })
 
   // At the end of a turn past the check line, the steward decides once. Either way
   // the part ends up below the line, and nothing is decided again until it grows
@@ -1423,38 +1423,29 @@ export function install(rt) {
   async function partPage(parts, index, cursor) {
     const part = parts[index]
     const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
-    // An archived earlier part may have no live agent left; its stored events
-    // still page fine, so resolve failure only drops the live-session cap.
-    const agent = await rt.resolveAgent(part.sessionId).catch(() => undefined)
-    const page = await ctx.sessionController.events({
-      address: { kind: 'session', sessionId: part.sessionId },
-      ...(agent ? { throughSeq: Number(agent.session.seq) - 1 } : {}),
-      ...(Number.isInteger(cursor?.beforeSeq) ? { beforeSeq: cursor.beforeSeq } : {}),
-      maxMessages: EARLIER_PAGE,
+    const session = liveSession(ctx, part.sessionId)
+    const throughSeq = liveCursor(session)
+    const address = { kind: 'session', sessionId: part.sessionId }
+    const page = await readHistoryPage(ctx.sessionController, {
+      address, maxMessages: EARLIER_PAGE,
+      ...(throughSeq === undefined ? {} : { throughSeq }),
+      ...(Number.isSafeInteger(cursor?.beforeSeq) && cursor.beforeSeq >= 0 ? { beforeSeq: cursor.beforeSeq } : {}),
     }, signal)
-    const events = page.records.map(record => record.event)
-    let seedTurn
-    if (agent === undefined) {
-      // Without the live session's projection, rows on a page that does not
-      // hold its own turn/start would lose their turn; walk back for it.
-      let before = events[0]?.seq
-      while (Number.isInteger(before) && seedTurn === undefined) {
-        const back = await ctx.sessionController.events({
-          address: { kind: 'session', sessionId: part.sessionId },
-          beforeSeq: before,
-          maxMessages: EARLIER_PAGE,
-        }, signal)
-        const starts = back.records.map(record => record.event).filter(event => event.type === 'turn/start')
-        if (starts.length > 0) {
-          const last = starts.at(-1).data?.turn
-          if (Number.isInteger(last)) seedTurn = last
-          break
-        }
-        if (!back.hasMore) break
-        before = back.records[0]?.event?.seq
+    const { events } = page
+    let seedTurn = openTurnAt(ctx.get?.('sessionProjections'), session, events[0]?.seq)
+    // Only rows before the first turn boundary need a seed from an older page.
+    const first = events.find(event => ['turn/start', 'user/message', 'assistant/message', 'tool/result'].includes(event.type))
+    if (seedTurn === undefined && first && first.type !== 'turn/start' && page.hasMore) {
+      for await (const back of historyPages(ctx.sessionController, {
+        address, throughSeq: page.cursor, beforeSeq: events[0].seq, maxMessages: EARLIER_PAGE,
+      }, signal)) {
+        const start = back.events.findLast(event => event.type === 'turn/start')
+        if (!start) continue
+        if (Number.isInteger(start.data?.turn)) seedTurn = start.data.turn
+        break
       }
     }
-    const items = displayItems(part.sessionId, events, agent?.session, seedTurn)
+    const items = displayItems(part.sessionId, events, session, seedTurn)
     const more = page.hasMore && events.length > 0
     // The line above a part's first message marks where it began.
     if (!more && index > 0) items.unshift({ kind: 'divider', time: part.startedAt })

@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { historyPages } from '../../../../session-compat.mjs'
 
 const LEDGER_VERSION = 3
 const PAGE_MESSAGES = 400
@@ -44,6 +45,19 @@ const tokensOf = usage => ({
   cacheWrite: count(usage.cacheWriteTokens),
   output: count(usage.outputTokens),
 })
+
+// Keep only metering fields between pages. In particular, assistant attempts can
+// carry the entire stream, and tool results can be much larger than the answer.
+function billingEvent(event) {
+  const { type, time, data = {} } = event
+  if (type === 'assistant/message' || type === 'assistant/attempt') {
+    const usage = (type === 'assistant/message' ? data.usage : undefined) ?? usageChunk(data.stream)
+    if (usage != null) return { type: 'assistant/message', time, data: { turn: data.turn, step: data.step, usage } }
+  } else if (type === 'request/header' || type === 'request/context') {
+    const config = type === 'request/header' ? data.header?.config : data
+    if (config?.provider && config?.model) return { type: 'request/context', data: { provider: config.provider, model: config.model } }
+  } else if (type === 'llm/retry-started' || type === 'session/end-seed') return event
+}
 
 // Folds Session events, oldest first, into one row per billed attempt, as DSH's own
 // tokenUsage projection counts them: a later sample of one attempt replaces the earlier
@@ -369,28 +383,24 @@ export function install(rt) {
       return
     }
     const events = []
-    let beforeSeq
-    for (let reached = false; !reached;) {
-      const page = await ctx.sessionController.events({
-        address,
-        throughSeq: through,
-        ...(beforeSeq === undefined ? {} : { beforeSeq }),
-        maxMessages: PAGE_MESSAGES,
-      }, AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]))
-      const got = page.records.map(record => record.event)
-      for (let index = got.length - 1; index >= 0; index -= 1) {
-        if (got[index].seq <= from) {
-          reached = true
-          break
-        }
-        events.push(got[index])
+    let oldest
+    for await (const page of historyPages(ctx.sessionController, {
+      address, throughSeq: through, maxMessages: PAGE_MESSAGES,
+    }, signal, { pageTimeoutMs: PAGE_TIMEOUT_MS })) {
+      // A legacy page can trail the live projection until the next flush.
+      // Leave the previous ledger mark intact so the next scan retries it.
+      if (page.cursor !== through) throw new Error(`the history of ${sessionId} is incomplete`)
+      for (let index = page.events.length - 1; index >= 0; index -= 1) {
+        const event = page.events[index]
+        if (event.seq <= from) break
+        oldest = event.seq
+        const row = billingEvent(event)
+        if (row !== undefined) events.push(row)
       }
-      if (!page.hasMore || got.length === 0) break
-      beforeSeq = got[0].seq
+      if (oldest === from + 1) break
     }
-    events.reverse()
-    if (events.length > 0 && events[0].seq !== from + 1) throw new Error(`the history of ${sessionId} came back with a gap`)
-    const fold = foldCalls(events, mark?.fold)
+    if (oldest !== from + 1) throw new Error(`the history of ${sessionId} came back with a gap`)
+    const fold = foldCalls(events.reverse(), mark?.fold)
     ledger.commit(sessionId, {
       rows: fold.rows.map(row => ({ ...row, key: `${sessionId}#${row.key}`, session: sessionId, kind: 'turn' })),
       reset: fold.reset,

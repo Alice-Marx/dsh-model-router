@@ -1,37 +1,110 @@
 --- a/src/host/resume.js
 +++ b/src/host/resume.js
-@@ -299,7 +299,33 @@
-   // A Session's durable log, as DSH keeps it: what happened there, and what it said.
-   // Undefined when this DSH cannot read it, or when the Session is gone.
-   async function logOf(sessionId) {
--    const inspect = ctx.sessionController?.inspect
-+    const controller = ctx.sessionController
-+    if (typeof controller?.events === 'function') {
-+      try {
-+        const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
-+        const pages = []
-+        let beforeSeq
-+        for (let pageIndex = 0; pageIndex < 50; pageIndex += 1) {
-+          const page = await controller.events({
-+            address: { kind: 'session', sessionId },
-+            ...(beforeSeq === undefined ? {} : { beforeSeq }),
-+            maxMessages: 200,
-+          }, signal)
-+          const events = (page?.records ?? []).map(record => record.event).filter(Boolean)
-+          if (events.length === 0) break
-+          pages.unshift(events)
-+          if (!page.hasMore) break
-+          const first = events[0]?.seq
-+          if (!Number.isInteger(first) || first <= 0 || (beforeSeq !== undefined && first >= beforeSeq)) break
-+          beforeSeq = first
-+        }
-+        return pages.flat()
-+      } catch {
-+        return undefined
-+      }
+@@ -13,7 +13,8 @@
+ import { readFileSync } from 'node:fs'
+ import { mkdir, writeFile } from 'node:fs/promises'
+ import { join } from 'node:path'
+-import { HISTORY_TIMEOUT_MS, MESSAGE_INLINE_MAX, SOURCE_KIND, STEER_CUT } from './constants.js'
++import { HISTORY_PAGE, HISTORY_PAGES_MAX, HISTORY_TIMEOUT_MS, MESSAGE_INLINE_MAX, SOURCE_KIND, STEER_CUT } from './constants.js'
++import { hasHistoryReader, historyPages } from '../../../../session-compat.mjs'
+ import { answerSender, failureLine, turnFailure } from './turns.js'
+ import { textOf } from './text.js'
+ 
+@@ -89,6 +90,41 @@
+   return events.some(event => event.type === 'user/message' && event.data?.source?.replyTo === exchangeId)
+ }
+ 
++// Search newest first. A reply is conclusive on its own. For the original
++// exchange we need its turn/start and any later continuation after a steer.
++// A partial or unreadable log is never evidence that an answer was absent.
++export async function exchangeLog(controller, sessionId, exchangeId, { reply = false } = {}) {
++  const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
++  try {
++    if (!hasHistoryReader(controller)) {
++      const seen = await controller?.inspect?.(sessionId, signal)
++      return Array.isArray(seen?.events) ? seen.events : undefined
 +    }
-+    // Historical compatibility for a Host that exposed the old inspect probe.
-+    const inspect = controller?.inspect
-     if (typeof inspect !== 'function') return undefined
-     const seen = await inspect(sessionId, AbortSignal.timeout(HISTORY_TIMEOUT_MS)).catch(() => undefined)
-     return Array.isArray(seen?.events) ? seen.events : undefined
++    const retained = []
++    let found = false
++    for await (const page of historyPages(controller, {
++      address: { kind: 'session', sessionId }, maxMessages: HISTORY_PAGE,
++    }, signal, { maxPages: HISTORY_PAGES_MAX })) {
++      if (reply) {
++        if (answeredIn(page.events, exchangeId)) return page.events
++      } else {
++        for (let i = page.events.length - 1; i >= 0; i--) {
++          const event = page.events[i]
++          if (event.type === 'user/message') {
++            if (event.data?.source?.exchangeId !== exchangeId) continue
++            found = true
++          } else if (!['turn/start', 'turn/end', 'step/start', 'assistant/message'].includes(event.type)) continue
++          retained.push(event)
++          if (found && event.type === 'turn/start') return retained.reverse()
++        }
++      }
++      if (!page.hasMore) return found ? undefined : []
++    }
++  } catch {
++    return undefined
++  }
++}
++
+ // The trigger fields a resumed turn needs to answer the same sender.
+ const triggerOf = info => ({
+   role: info.role,
+@@ -296,15 +332,6 @@
+     }
+   }
+ 
+-  // A Session's durable log, as DSH keeps it: what happened there, and what it said.
+-  // Undefined when this DSH cannot read it, or when the Session is gone.
+-  async function logOf(sessionId) {
+-    const inspect = ctx.sessionController?.inspect
+-    if (typeof inspect !== 'function') return undefined
+-    const seen = await inspect(sessionId, AbortSignal.timeout(HISTORY_TIMEOUT_MS)).catch(() => undefined)
+-    return Array.isArray(seen?.events) ? seen.events : undefined
+-  }
+-
+   // A turn that ended while DS Bot was not watching it: its answer may exist and never
+   // have gone to the Bot that waits for it. The Session's durable log says what it did;
+   // the work it was for is settled once, the way a finished turn settles it.
+@@ -323,7 +350,7 @@
+       update(sessionId, () => record)
+       return
+     }
+-    const events = await logOf(sessionId)
++    const events = await exchangeLog(ctx.sessionController, sessionId, exchangeId)
+     if (events === undefined) {
+       // The record of that work cannot be read: whether it answered cannot be
+       // established. The sender is told that, and the work is not run again.
+@@ -349,8 +376,15 @@
+     // The answer went up in another run: the work closes with what it said, and
+     // nothing is sent twice.
+     const back = rt.roomOf(asker.senderRoomId)?.sessions?.[sender]
+-    const sent = await logOf(back ?? rt.chatOf(sender))
+-    if (sent !== undefined && answeredIn(sent, workId)) {
++    const sent = await exchangeLog(ctx.sessionController, back ?? rt.chatOf(sender), workId, { reply: true })
++    if (sent === undefined) {
++      // Keep the reconciliation pending. Sending again now could duplicate a
++      // reply delivered before the restart.
++      rt.warn('ds-bot: could not confirm delivery of %s, retaining its interrupted turn', workId)
++      update(sessionId, current => current ?? { ...record, pendingSettlement: true })
++      return
++    }
++    if (answeredIn(sent, workId)) {
+       rt.closeWork?.(workId, name, rt.answerText(workId, said, name))
+       return
+     }
+@@ -410,10 +444,10 @@
+     const cut = []
+     for (const [sessionId, record] of Object.entries(noted)) {
+       const first = firstTurn.get(sessionId)
+-      if (first?.type === 'turn/end') {
++      if (record.pendingSettlement || first?.type === 'turn/end') {
+         // The turn ended while DS Bot was not watching it: what it did is settled from
+         // the Session's durable log.
+-        await reconcileEnded(sessionId, record, first).catch(error => rt.warn('ds-bot: settling the work of %s failed: %s', sessionId, error))
++        await reconcileEnded(sessionId, record, record.pendingSettlement ? {} : first).catch(error => rt.warn('ds-bot: settling the work of %s failed: %s', sessionId, error))
+         continue
+       }
+       // Still running: noted again, as if it had started here.

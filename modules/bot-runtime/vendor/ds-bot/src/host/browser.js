@@ -63,6 +63,7 @@ export function createBrowserChannel({ now = Date.now, waitMs = WAIT_MS, staleMs
    * `waitMs`. A newer poll from the same window ends the older one empty.
    */
   function wait(clientId, open, signal) {
+    if (signal?.aborted) return Promise.resolve([])
     const client = clients.get(clientId) ?? { open: {}, seen: 0, queue: [], holdVersion: 0 }
     clients.set(clientId, client)
     client.open = open && typeof open === 'object' ? open : {}
@@ -76,7 +77,6 @@ export function createBrowserChannel({ now = Date.now, waitMs = WAIT_MS, staleMs
     if (ready.length > 0) return Promise.resolve(ready)
     const resend = client.queue.length === 0 ? waitMs
       : Math.max(0, Math.min(...client.queue.map(item => item.sentAt + resendMs - now())))
-    if (signal?.aborted) return Promise.resolve([])
     return new Promise((resolve) => {
       const finish = (items) => {
         clearTimeout(timer)

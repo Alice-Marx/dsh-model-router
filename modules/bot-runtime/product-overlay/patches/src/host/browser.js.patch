@@ -1,0 +1,43 @@
+--- a/src/host/browser.js
++++ b/src/host/browser.js
+@@ -8,7 +8,12 @@
+ 
+ // A waiting client counts as present; one that has not polled for this long is gone.
+ const CLIENT_STALE_MS = 30_000
+-const WAIT_MS = 20_000
++// Desktop update admission drains /api requests for at most 10 s before it
++// gives up with "desktop update: task inspection timed out". A long poll must
++// therefore settle well inside that window: 2 s still makes a read wake the
++// waiting window immediately (see wait), while no idle poll can outlive the
++// drain. Keep this under the 10 s Desktop deadline.
++export const WAIT_MS = 2_000
+ const READ_TIMEOUT_MS = 15_000
+ // A request stays queued until its window answers and is handed out again after this
+ // long: the window aborts a poll whenever its open pages change, and a request already
+@@ -57,7 +62,8 @@
+    * there are some, else when one arrives or a handed-out one is due again, or after
+    * `waitMs`. A newer poll from the same window ends the older one empty.
+    */
+-  function wait(clientId, open) {
++  function wait(clientId, open, signal) {
++    if (signal?.aborted) return Promise.resolve([])
+     const client = clients.get(clientId) ?? { open: {}, seen: 0, queue: [], holdVersion: 0 }
+     clients.set(clientId, client)
+     client.open = open && typeof open === 'object' ? open : {}
+@@ -74,13 +80,16 @@
+     return new Promise((resolve) => {
+       const finish = (items) => {
+         clearTimeout(timer)
++        signal?.removeEventListener?.('abort', onAbort)
+         if (client.end === end) client.wake = client.end = undefined
+         client.seen = now()
+         client.holdVersion = holdVersion
+         resolve(items)
+       }
++      const onAbort = () => finish([])
+       const end = () => finish([])
+       const timer = setTimeout(() => finish(due(client)), Math.min(waitMs, resend))
++      signal?.addEventListener?.('abort', onAbort, { once: true })
+       client.wake = () => finish(due(client))
+       client.end = end
+     })

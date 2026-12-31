@@ -1,0 +1,41 @@
+--- a/test/browser-channel.test.js
++++ b/test/browser-channel.test.js
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test'
+ import assert from 'node:assert/strict'
+-import { createBrowserChannel, pageText, partEnd } from '../src/host/browser.js'
++import { createBrowserChannel, pageText, partEnd, WAIT_MS } from '../src/host/browser.js'
+ 
+ const ids = items => items.map(item => item.id)
+ 
+@@ -142,3 +142,30 @@
+   assert.equal(partEnd('short', 0, 10), 5)
+ })
+ 
++// Desktop update admission waits at most 10 s for in-flight /api requests. A
++// browser-wait poll that outlives that window makes the install fail with
++// "desktop update: task inspection timed out"; keep the default poll below it.
++test('the default browser-wait poll settles inside the Desktop update drain window', () => {
++  assert.ok(WAIT_MS > 0 && WAIT_MS < 10_000, 'WAIT_MS=' + String(WAIT_MS))
++})
++
++test('aborting the request ends a waiting poll at once', async () => {
++  const channel = createBrowserChannel({ waitMs: 60_000 })
++  const abort = new AbortController()
++  const polled = channel.wait('window-1', { 'bot-a': {} }, abort.signal)
++  const at = Date.now()
++  abort.abort()
++  assert.deepEqual(await polled, [])
++  assert.ok(Date.now() - at < 500, 'abort took ' + String(Date.now() - at) + 'ms')
++  channel.dispose()
++})
++
++test('a poll given an already-aborted signal answers at once', async () => {
++  const channel = createBrowserChannel({ waitMs: 60_000 })
++  const abort = new AbortController(); abort.abort()
++  const at = Date.now()
++  assert.deepEqual(await channel.wait('window-1', {}, abort.signal), [])
++  assert.ok(Date.now() - at < 500)
++  channel.dispose()
++})
++
