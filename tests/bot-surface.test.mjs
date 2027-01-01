@@ -1,9 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { JSDOM } from 'jsdom'
 import { installBotSurface } from '../apps/integration-client/bot-surface.mjs'
 
 const settle = () => new Promise(setImmediate)
+test('Bot mode excludes wallpaper canvases from composer layout, including late mounts and mode switches', async t => {
+  const css = await readFile(new URL('../apps/integration-client/bot-surface.css', import.meta.url), 'utf8')
+  const dom = new JSDOM(`<!doctype html><head><style>${css}</style></head>
+    <body><div data-composer-card>
+      <div data-pmx-seasonal-frame-host="1"><canvas width="4096" height="4096"></canvas></div>
+      <div contenteditable="true"></div><button>Send</button><canvas></canvas>
+    </div></body>`)
+  t.after(() => dom.window.close())
+  const { window: win } = dom
+  const card = win.document.querySelector('[data-composer-card]')
+  const decorations = [card.firstElementChild]
+  const hidden = node => win.getComputedStyle(node).display === 'none'
+  const dispose = installBotSurface(win)
+  for (const attr of ['data-pmx-seasonal-host', 'data-pmx-mascot-host']) {
+    const layer = win.document.createElement('div')
+    layer.setAttribute(attr, '1')
+    card.append(layer)
+    decorations.push(layer)
+  }
+  const check = () => {
+    assert.ok(decorations.every(hidden))
+    for (const control of card.querySelectorAll(':scope > :is([contenteditable], button, canvas)')) {
+      assert.equal(hidden(control), false)
+    }
+  }
+  check()
+  dispose()
+  assert.ok(decorations.every(node => node.isConnected && !hidden(node)))
+  const leave = installBotSurface(win)
+  check()
+  leave()
+})
+
 test('Bot mode suspends classic visuals and restores their exact media and saved state on exit', async () => {
   const dom = new JSDOM(`<!doctype html><html data-dsh-skin="maid-atelier"><head>
     <link rel="stylesheet" href="/api/skin-center/v2/skins/maid-atelier/stylesheet">

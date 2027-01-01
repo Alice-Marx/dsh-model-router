@@ -28,6 +28,22 @@ page.on('response', async response => {
   } catch { /* navigation can cancel unrelated resources */ }
 })
 const capture = async name => { const file = join(output, name + '.png'); await page.screenshot({ path: file, animations: 'disabled' }); images.push(file) }
+const checkConversation = async () => {
+  const composer = page.locator('[data-composer-card]:visible').first()
+  await page.locator('.bt-head:visible').first().waitFor()
+  await composer.waitFor()
+  const layout = await composer.evaluate(card => {
+    const rect = card.getBoundingClientRect()
+    const layers = card.querySelectorAll('[data-pmx-seasonal-frame-host], [data-pmx-seasonal-host], [data-pmx-mascot-host]')
+    return {
+      inView: rect.height > 0 && rect.top > innerHeight / 2 && rect.bottom <= innerHeight + 1,
+      blocksChat: card.contains(document.elementFromPoint(rect.left + rect.width / 2, innerHeight / 2)),
+      decorationsHidden: [...layers].every(layer => getComputedStyle(layer).display === 'none'),
+    }
+  })
+  assert.deepEqual(layout, { inView: true, blocksChat: false, decorationsHidden: true })
+  await composer.locator('[role="textbox"][contenteditable="true"]').first().click({ trial: true })
+}
 const dismissWelcome = async () => {
   const beta = page.getByText('预览版说明', { exact: true })
   await beta.waitFor({ state: 'visible', timeout: 2000 }).catch(() => {})
@@ -75,10 +91,13 @@ try {
   await page.goto(connection.ownerUrl)
   await page.locator('[data-dsh-skin-layer="background"] img').waitFor({ state: 'attached', timeout: 30000 })
   await botReady(); await dismissWelcome()
+  await page.locator('.bt-leftcol .bt-tile[data-bot-id]').first().click()
+  await checkConversation()
   await capture('bot-isolated-initial')
   checks.push('cold Bot startup hides real skin media, ornaments and Wallpaper Engine mascot/notice; their styles are suspended')
   await classic(); await capture('classic-restored')
   await page.locator('.bt-return').click(); await botReady()
+  await checkConversation()
   await capture('bot-after-return')
   checks.push('the actual DS Bot return button restores the Bot sidebar and conversation, with no classic visual layers')
   await page.getByRole('button', { name: '远程电脑', exact: true }).click()

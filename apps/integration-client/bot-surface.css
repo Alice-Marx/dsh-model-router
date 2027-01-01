@@ -14,6 +14,14 @@ body[data-bot-product-ui]::before,
 body[data-bot-product-ui]::after {
   content: none !important;
 }
+/* Wallpaper Engine keeps these hosts inside the composer when its stylesheet
+   is suspended. The unpositioned rim canvas would size the card to its bitmap,
+   then grow again as the decoration observes the new card size. */
+body[data-bot-product-ui] [data-composer-card] > :is(
+  [data-pmx-seasonal-frame-host], [data-pmx-seasonal-host], [data-pmx-mascot-host]
+) {
+  display: none !important;
+}
 body[data-bot-product-ui] :is(
   [data-dsh-skin-layer], [data-skin-owner], [data-dsh-composer-frost],
   #dsh-wallpaper-engine-layer, #dsh-wallpaper-engine-scrim,
