@@ -23,6 +23,25 @@
     "./package.json": "./package.json"
   },
   "dsh": {
+    "dataDirsVersion": 2,
+    "dataDirs": [
+      {
+        "id": "model-router-data",
+        "root": "dshHome",
+        "path": "model-router",
+        "role": "config",
+        "label": {
+          "zh": "模型路由状态与编排账本",
+          "en": "Model router state & ledger"
+        },
+        "exclude": [
+          "*.lock",
+          "*.tmp*",
+          "*secret*",
+          "*credential*"
+        ]
+      }
+    ],
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
