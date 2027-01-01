@@ -84,7 +84,7 @@ import { createCliReadBackend } from './cli-execution.mjs'
 import { createRemoteWriteBackend } from './remote-execution.mjs'
 import { createRemoteCommandBackend } from './remote-command-execution.mjs'
 import { createRemoteCliReadBackend } from './remote-cli-execution.mjs'
-import { canonicalTaskJson, parseRemoteTaskCli, taskHash } from './task-contract.mjs'
+import { canonicalTaskJson, defaultTaskMachineId, parseRemoteTaskCli, taskHash } from './task-contract.mjs'
 import { acquireMigrationShared } from './migration-fence.mjs'
 import { assertMigrationStartupAllowed } from './migration-startup-gate.mjs'
 import { registerRemoteComputerTools } from './remote-computer-tools.mjs'
@@ -329,7 +329,7 @@ function createRemoteCliTaskBackend({machines,directory,store,authority,profiles
  * arrive with the unified SQLite money authority.
  */
 export function startBotProduct(ctx, options = {}) {
-  const { discoverRoutes, accountStream, config = {}, actions = {}, machineId = `local-${hostname()}`, workspaceId = 'default',
+  const { discoverRoutes, accountStream, config = {}, actions = {}, machineId = defaultTaskMachineId(hostname()), workspaceId = 'default',
     runtimeConfig, onBind, refreshIntervalMs = ROUTE_REFRESH_MS, now = Date.now, failClosed = true,
     deferredRouterState = null, legacyFile = defaultStatePath(), pricingFor = async () => null, mr = null, taskCli = null,
     Database = createRequire(import.meta.url)('better-sqlite3'), storageFile = join(resolveStateHome(), 'model-router', 'orchestration.sqlite') } = options
